@@ -1,4 +1,4 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_3
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -22,7 +22,7 @@ configure(allprojects) {
 
     tasks.withType<KotlinCompile> {
         compilerOptions {
-            jvmTarget = JVM_1_8
+            jvmTarget = JVM_21
             languageVersion = KOTLIN_2_3
             apiVersion = KOTLIN_2_3
         }
