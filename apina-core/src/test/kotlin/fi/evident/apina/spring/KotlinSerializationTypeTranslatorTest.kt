@@ -22,6 +22,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.fail
 
 class KotlinSerializationTypeTranslatorTest {
@@ -81,7 +82,7 @@ class KotlinSerializationTypeTranslatorTest {
                 "CustomDiscriminator",
                 KotlinSerializationDiscriminatedUnion.SubClassWithDefaultDiscriminator::class.qualifiedName
             ),
-            definition.types.keys
+            definition.members.map { it.discriminator }.toSet()
         )
     }
 
@@ -111,7 +112,7 @@ class KotlinSerializationTypeTranslatorTest {
                 KotlinSerializationNestedDiscriminatedUnion.FirstLevelSealedClass.SecondLevelNestedClass::class.qualifiedName,
                 KotlinSerializationNestedDiscriminatedUnion.FirstLevelClassInheritingFromNested::class.qualifiedName,
             ),
-            definition.types.keys
+            definition.members.map { it.discriminator }.toSet()
         )
     }
 
@@ -133,7 +134,7 @@ class KotlinSerializationTypeTranslatorTest {
             ?: fail("could not find union")
 
         // With UNQUALIFIED mode, nested classes should use simple names
-        val memberTypes = definition.types.values.map { it.type.name }.toSet()
+        val memberTypes = definition.members.map { it.classDefinition.type.name }.toSet()
         assertEquals(setOf("SubClassWithDefaultDiscriminator", "SubClassWithCustomDiscriminator"), memberTypes)
     }
 
@@ -157,7 +158,7 @@ class KotlinSerializationTypeTranslatorTest {
         val definition = qualifiedApi.discriminatedUnionDefinitions.find { it.type.name == "KotlinSerializationDiscriminatedUnion" }
             ?: fail("could not find union")
 
-        val memberTypes = definition.types.values.map { it.type.name }.toSet()
+        val memberTypes = definition.members.map { it.classDefinition.type.name }.toSet()
         assertEquals(setOf("KotlinSerializationDiscriminatedUnion_SubClassWithDefaultDiscriminator", "KotlinSerializationDiscriminatedUnion_SubClassWithCustomDiscriminator"), memberTypes)
     }
 
@@ -185,7 +186,7 @@ class KotlinSerializationTypeTranslatorTest {
             ?: fail("could not find union")
 
         // Top-level subclasses should NOT be qualified with the sealed class name
-        val memberTypes = definition.types.values.map { it.type.name }.toSet()
+        val memberTypes = definition.members.map { it.classDefinition.type.name }.toSet()
         assertEquals(setOf("TopLevelSubclass1", "TopLevelSubclass2"), memberTypes)
     }
 
@@ -418,6 +419,68 @@ class KotlinSerializationTypeTranslatorTest {
         )
     }
 
+    @Test
+    fun `generic class keeps a single shared definition with its own type variable open`() {
+        loader.loadClassesFromInheritanceTree<GenericsContainer>()
+        loader.loadClassesFromInheritanceTree<ResultPage<*>>()
+        loader.loadClassesFromInheritanceTree<Employee>()
+        loader.loadClassesFromInheritanceTree<Department>()
+
+        val containerDefinition = translateClass<GenericsContainer>()
+
+        assertEquals(
+            ApiType.Class(ApiTypeName("ResultPage"), listOf(ApiType.Class("Employee"))),
+            containerDefinition.properties.single { it.name == "employees" }.type
+        )
+        assertEquals(
+            ApiType.Class(ApiTypeName("ResultPage"), listOf(ApiType.Class("Department"))),
+            containerDefinition.properties.single { it.name == "departments" }.type
+        )
+
+        // exactly one shared definition for ResultPage, not one per instantiation
+        val resultPageDefinition = api.classDefinitions.single { it.type.name == "ResultPage" }
+        assertEquals(listOf("T"), resultPageDefinition.typeVariables)
+        assertHasProperties(
+            resultPageDefinition,
+            "rows" to ApiType.Array(ApiType.Variable("T")),
+            "pageNumber" to ApiType.Primitive.INTEGER,
+            "totalPages" to ApiType.Primitive.INTEGER
+        )
+    }
+
+    @Test
+    fun `generic discriminated union with members that fix some of the union's own type variables`() {
+        loader.loadClassesFromInheritanceTree<Either<*, *>>()
+        loader.loadClassesFromInheritanceTree<Either.Left<*>>()
+        loader.loadClassesFromInheritanceTree<Either.Right<*>>()
+
+        translator.translateType(JavaType.basic<Either<*, *>>(), MockAnnotatedElement(), TypeEnvironment.empty())
+
+        val union = api.discriminatedUnionDefinitions.find { it.type.name == "Either" } ?: fail("could not find union")
+        assertEquals(setOf(Either.Left::class.qualifiedName, Either.Right::class.qualifiedName), union.members.map { it.discriminator }.toSet())
+
+        val left = assertNotNull(union.members.find { it.discriminator == Either.Left::class.qualifiedName}).classDefinition
+        assertEquals(listOf("L"), left.typeVariables)
+        assertHasProperties(left, "value" to ApiType.Variable("L"))
+
+        val right = assertNotNull(union.members.find { it.discriminator == Either.Right::class.qualifiedName }).classDefinition
+        assertEquals(listOf("R"), right.typeVariables)
+        assertHasProperties(right, "value" to ApiType.Variable("R"))
+    }
+
+    @Test
+    fun `nullability of a type argument is preserved through a generic class`() {
+        loader.loadClassesFromInheritanceTree<NullableBoxContainer>()
+        loader.loadClassesFromInheritanceTree<Box<*>>()
+
+        val containerDefinition = translateClass<NullableBoxContainer>()
+
+        assertEquals(
+            ApiType.Class(ApiTypeName("Box"), listOf(ApiType.Nullable(ApiType.Primitive.STRING))),
+            containerDefinition.properties.single { it.name == "box" }.type
+        )
+    }
+
     private fun translateType(type: JavaType): ApiType =
         translator.translateType(
             type,
@@ -446,3 +509,31 @@ class TopLevelSubclass1(val value1: String) : TopLevelSealedClass()
 
 @Serializable
 class TopLevelSubclass2(val value2: Int) : TopLevelSealedClass()
+
+@Serializable
+class ResultPage<T>(val rows: List<T>, val pageNumber: Int, val totalPages: Int)
+
+@Serializable
+class Employee(val name: String)
+
+@Serializable
+class Department(val name: String)
+
+@Serializable
+class GenericsContainer(val employees: ResultPage<Employee>, val departments: ResultPage<Department>)
+
+@Serializable
+class Box<T>(val value: T)
+
+@Serializable
+class NullableBoxContainer(val box: Box<String?>)
+
+@Serializable
+sealed class Either<out L, out R> {
+
+    @Serializable
+    data class Left<out L>(val value: L) : Either<L, Nothing>()
+
+    @Serializable
+    data class Right<out R>(val value: R) : Either<Nothing, R>()
+}

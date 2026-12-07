@@ -3,7 +3,7 @@ package fi.evident.apina.model
 import fi.evident.apina.model.type.ApiTypeName
 import java.util.*
 
-class ClassDefinition(val type: ApiTypeName) {
+class ClassDefinition(val type: ApiTypeName, val typeVariables: List<String> = emptyList()) {
 
     private val _properties = TreeMap<String, PropertyDefinition>()
 

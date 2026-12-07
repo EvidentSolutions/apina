@@ -1,21 +1,30 @@
 package fi.evident.apina.model
 
+import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import java.util.*
 
 class DiscriminatedUnionDefinition(
     val type: ApiTypeName,
-    val discriminator: String) {
+    val discriminator: String,
+    val typeVariables: List<String> = emptyList(),
+) {
 
-    private val _types = TreeMap<String, ClassDefinition>()
+    private val _members = TreeSet<Member>(compareBy { it.discriminator })
 
-    val types: SortedMap<String, ClassDefinition>
-        get() = _types
+    val members: Set<Member>
+        get() = _members
 
-    fun addType(discriminator: String, type: ClassDefinition) {
-        val old = types.putIfAbsent(discriminator, type)
-        check(old == null) { "Tried to add duplicated case '$discriminator' to discriminated union '$type" }
+    fun addType(discriminator: String, type: ClassDefinition, typeArguments: List<ApiType> = emptyList()) {
+        check(_members.none { it.discriminator == discriminator }) { "Tried to add duplicated case '$discriminator' to discriminated union '$type" }
+        _members.add(Member(discriminator, type, typeArguments))
     }
 
     override fun toString() = type.toString()
+
+    class Member(
+        val discriminator: String,
+        val classDefinition: ClassDefinition,
+        val typeArguments: List<ApiType>
+    )
 }

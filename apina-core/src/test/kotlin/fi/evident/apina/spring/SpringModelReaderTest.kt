@@ -8,6 +8,7 @@ import fi.evident.apina.model.EndpointGroup
 import fi.evident.apina.model.HTTPMethod
 import fi.evident.apina.model.settings.TranslationSettings
 import fi.evident.apina.model.type.ApiType
+import fi.evident.apina.model.type.ApiTypeName
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpEntity
 import org.springframework.http.ResponseEntity
@@ -61,7 +62,7 @@ class SpringModelReaderTest {
 
         val group = readModel<ControllerWithVariables>().endpointGroups.single()
 
-        assertEquals(ApiType.Class("Foo"), group.endpointByName("foo").responseBody)
+        assertEquals(ApiType.Class(ApiTypeName("Foo"), listOf(ApiType.Primitive.STRING)), group.endpointByName("foo").responseBody)
     }
 
     @Test

@@ -95,7 +95,8 @@ internal abstract class AbstractTypeScriptGenerator(
         }
 
         for (classDefinition in api.structuralTypeDefinitions) {
-            classDefinitionWriter(classDefinition.type.name) {
+            val typeParams = classDefinition.typeVariables.formatTypeParams()
+            classDefinitionWriter(classDefinition.type.name + typeParams) {
                 for (property in classDefinition.properties)
                     if (settings.optionalTypeMode == OptionalTypeMode.UNDEFINED && property.type is ApiType.Nullable) {
                         out.writeLine("${property.name}?: ${property.type.type.toTypeScript()};")
@@ -128,18 +129,32 @@ internal abstract class AbstractTypeScriptGenerator(
 
     private fun writeDiscriminatedUnion(definition: DiscriminatedUnionDefinition) {
         // First individual members of the union...
-        for ((discriminatorValue, member) in definition.types) {
-            val typeName = discriminatedUnionMemberType(definition.type, member)
-            out.writeBlock("export interface $typeName extends ${member.type.name}") {
-                out.writeLine("${definition.discriminator}: '$discriminatorValue';")
+        for (member in definition.members) {
+            val typeName = discriminatedUnionMemberType(definition.type, member.classDefinition)
+            val typeParams = member.classDefinition.typeVariables.formatTypeParams()
+            out.writeBlock("export interface $typeName$typeParams extends ${member.classDefinition.type.name}$typeParams") {
+                out.writeLine("${definition.discriminator}: '${member.discriminator}';")
             }
             out.writeLine()
         }
 
         // ...then the union itself
-        val members = definition.types.values.map { discriminatedUnionMemberType(definition.type, it) }
-        out.writeLine("export type ${definition.type.name} = ${members.joinToString(" | ")};")
+        val unionTypeParams = definition.typeVariables.formatTypeParams()
+        val members = definition.members.map { member ->
+            val memberArgs = definition.memberTypeArgumentsInTermsOfUnion(member)
+            val memberTypeArgs = memberArgs.formatTypeParams { it.toTypeScript() }
+            discriminatedUnionMemberType(definition.type, member.classDefinition) + memberTypeArgs
+        }
+        out.writeLine("export type ${definition.type.name}$unionTypeParams = ${members.joinToString(" | ")};")
         out.writeLine()
+    }
+
+    private fun DiscriminatedUnionDefinition.memberTypeArgumentsInTermsOfUnion(member: DiscriminatedUnionDefinition.Member): List<ApiType> {
+        val union = this
+        return member.classDefinition.typeVariables.map { memberVar ->
+            val unionIndex = member.typeArguments.indexOf(ApiType.Variable(memberVar))
+            if (unionIndex >= 0) ApiType.Variable(union.typeVariables[unionIndex]) else ApiType.Primitive.ANY
+        }
     }
 
     private fun writeEnumSerializer(enumDefinition: EnumDefinition) {
@@ -188,29 +203,55 @@ internal abstract class AbstractTypeScriptGenerator(
         out.writeLine()
 
         for (classDefinition in api.structuralTypeDefinitions) {
-            val defs = LinkedHashMap<String, String>()
-
-            for (property in classDefinition.properties)
-                defs[property.name] = typeDescriptor(property.type)
-
             val typeName = classDefinition.type.name
-            out.write("this.registerClassSerializer<$typeName>(").writeValue(typeName).write(", ")
-            out.writeValue(defs).writeLine(");")
-            out.writeLine()
+            val typeVariables = classDefinition.typeVariables
+
+            if (typeVariables.isEmpty()) {
+                out.write("this.registerClassSerializer<$typeName>(").writeValue(typeName).write(", ")
+                out.writeValue(classDefinition.properties.associate { it.name to typeDescriptor(it.type).toJs() })
+                out.writeLine(");")
+                out.writeLine()
+            } else {
+                val argNames = typeVariables.indices.map { "arg$it" }
+                out.write("this.registerGenericClassSerializer<$typeName<${typeVariables.joinToString(", ") { "any" }}>>(")
+                out.writeValue(typeName).write(", (${argNames.joinToString(", ") { "$it: Serializer" }}) => (")
+                out.writeValue(classDefinition.properties.associate {
+                    it.name to typeDescriptor(
+                        it.type,
+                        typeVariables,
+                        argNames
+                    ).toJs()
+                })
+                out.write(")")
+                out.writeLine(");")
+                out.writeLine()
+            }
         }
 
         for (definition in api.discriminatedUnionDefinitions) {
-            val defs = mutableMapOf<String, String>()
-
-            for ((discriminatorValue, type) in definition.types)
-                defs[discriminatorValue] = typeDescriptor(ApiType.Class(type.type))
-
             val typeName = definition.type.name
-            out.write("this.registerDiscriminatedUnionSerializer<$typeName>(")
-            out.writeValue(typeName).write(", ")
-            out.writeValue(definition.discriminator).write(", ")
-            out.writeValue(defs).writeLine(");")
-            out.writeLine()
+            val typeVariables = definition.typeVariables
+
+            if (typeVariables.isEmpty()) {
+                out.write("this.registerDiscriminatedUnionSerializer<$typeName>(")
+                out.writeValue(typeName).write(", ")
+                out.writeValue(definition.discriminator).write(", ")
+                out.writeValue(definition.members.associate { it.discriminator to typeDescriptor(ApiType.Class(it.classDefinition.type)).toJs() })
+                out.writeLine(");")
+                out.writeLine()
+            } else {
+                val argNames = typeVariables.indices.map { "arg$it" }
+                out.write("this.registerGenericDiscriminatedUnionSerializer<$typeName<${typeVariables.joinToString(", ") { "any" }}>>(")
+                out.writeValue(typeName).write(", ")
+                out.writeValue(definition.discriminator).write(", (${argNames.joinToString(", ") { "$it: Serializer" }}) => (")
+                out.writeValue(definition.members.associate { member ->
+                    val memberArgs = definition.memberTypeArgumentsInTermsOfUnion(member)
+                    member.discriminator to typeDescriptor(ApiType.Class(member.classDefinition.type, memberArgs), typeVariables, argNames).toJs()
+                })
+                out.write(")")
+                out.writeLine(");")
+                out.writeLine()
+            }
         }
     }
 
@@ -247,8 +288,7 @@ internal abstract class AbstractTypeScriptGenerator(
         val signature = "${endpoint.name}($parameters): ${resultFunctor.apply(resultType)}"
 
         out.write(signature).write(" ").writeBlock {
-            out.write("return this.context.request(")
-                .writeValue(createConfig(endpoint)).writeLine(");")
+            out.write("return this.context.request(").writeValue(createConfig(endpoint)).writeLine(");")
         }
     }
 
@@ -257,9 +297,7 @@ internal abstract class AbstractTypeScriptGenerator(
         val signature = "${endpoint.name}Url($parameters): string"
 
         out.write(signature).write(" ").writeBlock {
-            out.write("return this.context.url(")
-                .writeValue(createConfig(endpoint, onlyUrl = true))
-                .writeLine(");")
+            out.write("return this.context.url(").writeValue(createConfig(endpoint, onlyUrl = true)).writeLine(");")
         }
     }
 
@@ -301,6 +339,31 @@ internal abstract class AbstractTypeScriptGenerator(
         }
     }
 
+    private fun typeDescriptor(
+        type: ApiType,
+        ownTypeVariables: List<String> = emptyList(),
+        argNames: List<String> = emptyList()
+    ): TypeDescriptor = when (type) {
+        is ApiType.Array -> TypeDescriptor("[]", listOf(typeDescriptor(type.elementType, ownTypeVariables, argNames)))
+        is ApiType.Dictionary -> TypeDescriptor(
+            "{}",
+            listOf(typeDescriptor(type.valueType, ownTypeVariables, argNames))
+        )
+
+        is ApiType.BlackBox -> TypeDescriptor(type.name.name)
+        is ApiType.Class -> TypeDescriptor(
+            type.name.name,
+            type.typeArguments.map { typeDescriptor(it, ownTypeVariables, argNames) })
+
+        is ApiType.Variable -> {
+            val index = ownTypeVariables.indexOf(type.name)
+            if (index >= 0) TypeDescriptor.rawArgumentReference(argNames[index]) else TypeDescriptor(type.name)
+        }
+
+        is ApiType.Nullable -> typeDescriptor(type.type, ownTypeVariables, argNames)
+        is ApiType.Primitive -> TypeDescriptor(type.toTypeScript())
+    }
+
     private fun createConfig(endpoint: Endpoint, onlyUrl: Boolean = false): Map<String, Any> = buildMap {
         put("uriTemplate", endpoint.uriTemplate.toString())
 
@@ -319,9 +382,8 @@ internal abstract class AbstractTypeScriptGenerator(
             endpoint.requestBody?.let { body ->
                 put("requestBody", serialize(body.name, body.type.unwrapNullable()))
             }
-
             endpoint.responseBody?.let { body ->
-                put("responseType", typeDescriptor(body))
+                put("responseType", typeDescriptor(body).toJs())
             }
         }
     }
@@ -330,16 +392,29 @@ internal abstract class AbstractTypeScriptGenerator(
      * Returns TypeScript code to serialize `variable` of given `type`
      * to transfer representation.
      */
-    private fun serialize(variable: String, type: ApiType) =
-        RawCode("this.context.serialize(" + variable + ", '" + typeDescriptor(type) + "')")
-
-    private fun typeDescriptor(type: ApiType): String {
-        // Use ApiType's native representation as type descriptor.
-        // This method encapsulates the call to make it meaningful in this context.
-        return type.unwrapNullable().toTypeScript()
+    private fun serialize(variable: String, type: ApiType): RawCode {
+        val writer = TypeScriptWriter()
+        writer.write("this.context.serialize($variable, ").writeValue(typeDescriptor(type).toJs()).write(")")
+        return RawCode(writer.output)
     }
 
     private fun ApiType.toTypeScript(): String = toTypeScript(settings.optionalTypeMode)
+
+    private class TypeDescriptor private constructor(
+        private val name: String?,
+        private val args: List<TypeDescriptor>,
+        private val rawArgumentReference: String?
+    ) {
+        constructor(name: String, args: List<TypeDescriptor> = emptyList()) : this(name, args, null)
+
+        /** Convert this descriptor to a form that can be serialized and processed by JS */
+        fun toJs(): Any =
+            rawArgumentReference?.let { RawCode(it) } ?: (listOf(name) + args.map { it.toJs() })
+
+        companion object {
+            fun rawArgumentReference(argName: String) = TypeDescriptor(null, emptyList(), argName)
+        }
+    }
 
     companion object {
 
@@ -350,21 +425,25 @@ internal abstract class AbstractTypeScriptGenerator(
          */
         private val ApiDefinition.structuralTypeDefinitions: Collection<ClassDefinition>
             get() = classDefinitions + discriminatedUnionDefinitions
-                .flatMap { du -> du.types.values }
+                .flatMap { du -> du.members }
+                .map { it.classDefinition }
                 .distinctBy { it.type }
                 .sortedBy { it.type }
+
     }
 }
 
-internal class ImportDefinition constructor(val name: String, val onlyType: Boolean = false) {
-    constructor(type: ApiTypeName): this(type.name, onlyType = true)
+internal class ImportDefinition(val name: String, val onlyType: Boolean = false) {
+    constructor(type: ApiTypeName) : this(type.name, onlyType = true)
+
     fun code() = if (onlyType) "type $name" else name
 }
 
 internal fun ApiType.toTypeScript(optionalTypeMode: OptionalTypeMode): String = when (this) {
     is ApiType.Array -> elementType.toTypeScript(optionalTypeMode) + "[]"
     is ApiType.BlackBox -> name.name
-    is ApiType.Class -> name.name
+    is ApiType.Class -> name.name + typeArguments.formatTypeParams { it.toTypeScript(optionalTypeMode) }
+    is ApiType.Variable -> name
     is ApiType.Dictionary -> "Record<string, ${valueType.toTypeScript(optionalTypeMode)}>"
     is ApiType.Nullable -> when (optionalTypeMode) {
         OptionalTypeMode.UNDEFINED -> type.toTypeScript(optionalTypeMode) + " | undefined"
@@ -382,3 +461,8 @@ private fun ApiType.Primitive.toTypeScript(): String = when (this) {
     ApiType.Primitive.FLOAT -> "number"
     ApiType.Primitive.VOID -> "void"
 }
+
+private fun List<String>.formatTypeParams() = formatTypeParams { it }
+
+private fun <T> List<T>.formatTypeParams(transform: (T) -> String) =
+    takeIf { it.isNotEmpty() }?.joinToString(", ", "<", ">", transform = transform) ?: ""

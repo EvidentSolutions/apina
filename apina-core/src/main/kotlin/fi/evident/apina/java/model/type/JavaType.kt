@@ -25,6 +25,8 @@ sealed class JavaType {
 
     abstract override fun toString(): String
 
+    open fun nullable(): Nullable = Nullable(this)
+
     open val isVoid: Boolean
         get() = false
 
@@ -79,6 +81,26 @@ sealed class JavaType {
             var DOUBLE = Basic("double")
             var VOID = Basic("void")
         }
+    }
+
+    data class Nullable(val type: JavaType) : JavaType() {
+
+        override val nonGenericClassName: String
+            get() = type.nonGenericClassName
+
+        override fun resolve(env: TypeEnvironment): JavaType = Nullable(type.resolve(env))
+
+        override fun toBasicType(): Basic = type.toBasicType()
+
+        override fun toString() = "$type?"
+
+        override fun nullable(): Nullable = this
+
+        override val isVoid: Boolean
+            get() = type.isVoid
+
+        override val isWide: Boolean
+            get() = type.isWide
     }
 
     data class Array(val elementType: JavaType) : JavaType() {

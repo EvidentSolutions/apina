@@ -1,6 +1,7 @@
 package fi.evident.apina.spring
 
 import fi.evident.apina.java.model.JavaAnnotatedElement
+import fi.evident.apina.java.model.JavaClass
 import fi.evident.apina.java.model.JavaModel
 import fi.evident.apina.java.model.type.JavaType
 import fi.evident.apina.java.model.type.TypeEnvironment
@@ -13,6 +14,7 @@ import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import kotlin.metadata.KmClassifier
 import kotlin.metadata.KmType
+import kotlin.metadata.isNullable
 import org.slf4j.LoggerFactory
 import java.util.*
 import kotlin.metadata.ClassName
@@ -35,30 +37,42 @@ internal class TypeTranslator(
      */
     private val translatedNames = HashMap<String, JavaType.Basic>()
 
-    fun translateType(javaType: JavaType, element: JavaAnnotatedElement, env: TypeEnvironment): ApiType {
-        val type = translateType(javaType, env)
+    fun translateType(
+        javaType: JavaType,
+        element: JavaAnnotatedElement,
+        env: TypeEnvironment,
+        unresolvedVariable: (String) -> ApiType = UNKNOWN_VARIABLE
+    ): ApiType {
+        val type = translateType(javaType, env, unresolvedVariable)
         return if (element.hasNullableAnnotation) type.nullable() else type
     }
 
-    fun translateType(type: JavaType, env: TypeEnvironment): ApiType = when (type) {
+    fun translateType(
+        type: JavaType,
+        env: TypeEnvironment,
+        unresolvedVariable: (String) -> ApiType = UNKNOWN_VARIABLE
+    ): ApiType = when (type) {
+        is JavaType.Nullable ->
+            translateType(type.type, env, unresolvedVariable).nullable()
+
         is JavaType.Basic ->
             translateBasicType(type, env)
 
         is JavaType.Parameterized ->
-            translateParameterizedType(type, env)
+            translateParameterizedType(type, env, unresolvedVariable)
 
         is JavaType.Array ->
-            ApiType.Array(translateType(type.elementType, env))
+            ApiType.Array(translateType(type.elementType, env, unresolvedVariable))
 
         is JavaType.Variable ->
             env.lookup(type)?.let {
                 check(it != type) { "Looking up type returned itself: $type in $env" }
-                translateType(it, env)
-            } ?: ApiType.Primitive.ANY
+                translateType(it, env, unresolvedVariable)
+            } ?: unresolvedVariable(type.name)
 
         is JavaType.Wildcard ->
-            type.lowerBound?.let { translateType(it, env) }
-                ?: type.upperBound?.let { translateType(it, env) }
+            type.lowerBound?.let { translateType(it, env, unresolvedVariable) }
+                ?: type.upperBound?.let { translateType(it, env, unresolvedVariable) }
                 ?: ApiType.Primitive.ANY
 
         is JavaType.InnerClass ->
@@ -121,10 +135,10 @@ internal class TypeTranslator(
                 translateInlineClass(typeName, inlineType, env)
 
             kotlinSerializationTypeTranslator.supports(javaClass) ->
-                kotlinSerializationTypeTranslator.translateClass(javaClass, typeName, env)
+                kotlinSerializationTypeTranslator.translateClass(javaClass, typeName)
 
             else ->
-                jacksonTypeTranslator.translateClass(javaClass, typeName, env)
+                jacksonTypeTranslator.translateClass(javaClass, typeName)
         }
     }
 
@@ -133,13 +147,18 @@ internal class TypeTranslator(
         return ApiType.BlackBox(type)
     }
 
-    private fun translateParameterizedType(type: JavaType.Parameterized, env: TypeEnvironment): ApiType =
-        translateParameterizedType(type.baseType, type.arguments.map { translateType(it, env) }, env)
+    private fun translateParameterizedType(
+        type: JavaType.Parameterized,
+        env: TypeEnvironment,
+        unresolvedVariable: (String) -> ApiType
+    ): ApiType =
+        translateParameterizedType(type.baseType, type.arguments.map { translateType(it, env, unresolvedVariable) }, env, unresolvedVariable)
 
     private fun translateParameterizedType(
         baseType: JavaType,
         arguments: List<ApiType>,
-        env: TypeEnvironment
+        env: TypeEnvironment,
+        unresolvedVariable: (String) -> ApiType = UNKNOWN_VARIABLE
     ): ApiType =
         when {
             classes.isInstanceOf<Collection<*>>(baseType) && arguments.size == 1 ->
@@ -151,8 +170,13 @@ internal class TypeTranslator(
             classes.isInstanceOf<Optional<*>>(baseType) && arguments.size == 1 ->
                 ApiType.Nullable(arguments[0])
 
-            else ->
-                translateType(baseType, env)
+            else -> {
+                val base = translateType(baseType, env, unresolvedVariable)
+                if (base is ApiType.Class && arguments.isNotEmpty())
+                    base.copy(typeArguments = arguments)
+                else
+                    base
+            }
         }
 
     fun classNameForType(type: JavaType.Basic): ApiTypeName {
@@ -192,10 +216,25 @@ internal class TypeTranslator(
         return ApiTypeName(translatedName)
     }
 
-    fun translateKotlinType(type: KmType, env: TypeEnvironment): ApiType {
+    fun translateKotlinType(
+        type: KmType,
+        env: TypeEnvironment,
+        unresolvedVariable: (Int) -> ApiType = { ApiType.Primitive.ANY }
+    ): ApiType {
+        val classifier = type.classifier
+        if (classifier is KmClassifier.TypeParameter && type.arguments.isEmpty()) {
+            val resolved = env.lookup(classifier.id) ?: return unresolvedVariable(classifier.id)
+            return translateType(resolved, env) { unresolvedVariable(classifier.id) }
+        }
+
         val arguments =
-            type.arguments.map { t -> t.type?.let { translateKotlinType(it, env) } ?: ApiType.Primitive.ANY }
-        val baseType = when (val classifier = type.classifier) {
+            type.arguments.map { t ->
+                t.type?.let {
+                    val argType = translateKotlinType(it, env, unresolvedVariable)
+                    if (it.isNullable) argType.nullable() else argType
+                } ?: ApiType.Primitive.ANY
+            }
+        val baseType = when (classifier) {
             is KmClassifier.Class -> resolveJavaTypeForKotlinClassName(classifier.name)
             is KmClassifier.TypeAlias -> throw TypeTranslationException("can't resolve Java-types for type-alias: ${classifier.name}' in $type")
             is KmClassifier.TypeParameter -> env.lookup(classifier.id)
@@ -226,6 +265,14 @@ internal class TypeTranslator(
         else -> JavaType.Basic(kotlinNameToJavaName(name))
     }
 
+    fun unionTypeArgumentsForMember(unionClass: JavaClass, memberClass: JavaClass): List<ApiType> {
+        val memberVariables = memberClass.schema.variables.map { it.name }.toSet()
+
+        return unionClass.schema.variables.map { v ->
+            if (v.name in memberVariables) ApiType.Variable(v.name) else ApiType.Primitive.ANY
+        }
+    }
+
     companion object {
 
         fun kotlinNameToJavaName(name: String) =
@@ -235,5 +282,7 @@ internal class TypeTranslator(
 
         private val OPTIONAL_INTEGRAL_TYPES = listOf(JavaType.basic<OptionalInt>(), JavaType.basic<OptionalLong>())
         private val OPTIONAL_DOUBLE = JavaType.basic<OptionalDouble>()
+
+        private val UNKNOWN_VARIABLE: (String) -> ApiType = { ApiType.Primitive.ANY }
     }
 }

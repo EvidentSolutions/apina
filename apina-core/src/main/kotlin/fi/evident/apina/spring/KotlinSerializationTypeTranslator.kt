@@ -27,7 +27,7 @@ internal class KotlinSerializationTypeTranslator(
     fun supports(javaClass: JavaClass) =
         javaClass.hasAnnotation(SERIALIZABLE)
 
-    fun translateClass(javaClass: JavaClass, typeName: ApiTypeName, env: TypeEnvironment): ApiType {
+    fun translateClass(javaClass: JavaClass, typeName: ApiTypeName): ApiType {
         val classType = ApiType.Class(typeName)
 
         val metadata = javaClass.kotlinMetadata ?: error("Could not find Kotlin metadata for class ${javaClass.name}")
@@ -41,10 +41,11 @@ internal class KotlinSerializationTypeTranslator(
                     createDiscriminatedUnion(javaClass, metadata)
 
                 else -> {
-                    val classDefinition = ClassDefinition(typeName)
+                    val classDefinition = ClassDefinition(typeName, javaClass.schema.variables.map { it.name })
+
                     // Add this before further processing because the type may be recursively referenced in definition
                     api.addClassDefinition(classDefinition)
-                    initClassDefinition(classDefinition, javaClass, env)
+                    initClassDefinition(classDefinition, javaClass, TypeEnvironment.empty())
                 }
             }
         }
@@ -54,8 +55,9 @@ internal class KotlinSerializationTypeTranslator(
 
     private fun createDiscriminatedUnion(javaClass: JavaClass, metadata: KmClass) {
         val union = DiscriminatedUnionDefinition(
-            typeTranslator.classNameForType(javaClass.type.toBasicType()),
-            discriminatorProperty
+            typeTranslator.classNameForType(JavaType.Basic(javaClass.name)),
+            discriminatorProperty,
+            javaClass.schema.variables.map { it.name }
         )
 
         // Add this before further processing because the type may be recursively referenced inside subclasses
@@ -64,9 +66,12 @@ internal class KotlinSerializationTypeTranslator(
         // We assume that the class is sealed and therefore the subtypes must be in the same package
         for (cl in findConcreteSubclassesOfSealedSubclassTree(metadata)) {
             val name = cl.findAnnotation(SERIAL_NAME)?.getAttribute("value") ?: cl.name.replace('$', '.')
-            val def = ClassDefinition(typeTranslator.classNameForDiscriminatedUnionMember(union.type, javaClass.type.toBasicType(), cl.type.toBasicType()))
+            val def = ClassDefinition(
+                typeTranslator.classNameForDiscriminatedUnionMember(union.type, JavaType.Basic(javaClass.name), JavaType.Basic(cl.name)),
+                cl.schema.variables.map { it.name }
+            )
             initClassDefinition(def, cl, TypeEnvironment.empty())
-            union.addType(name, def)
+            union.addType(name, def, typeTranslator.unionTypeArgumentsForMember(javaClass, cl))
         }
     }
 
@@ -125,7 +130,10 @@ internal class KotlinSerializationTypeTranslator(
 
             val propertyName = annotationSource?.findAnnotation(SERIAL_NAME)?.getAttribute("value") ?: property.name
 
-            var type = typeTranslator.translateKotlinType(property.returnType, env)
+            val ownTypeVariableNamesById = javaClass.kotlinMetadata?.typeParameters?.associate { it.id to it.name }.orEmpty()
+            var type = typeTranslator.translateKotlinType(property.returnType, env) { id ->
+                ApiType.Variable(ownTypeVariableNamesById[id] ?: "T$id")
+            }
             if (property.returnType.isNullable || (hasInitializer && annotationSource?.findAnnotation(REQUIRED) == null))
                 type = type.nullable() // TODO: strictly speaking these are undefined and not null
 

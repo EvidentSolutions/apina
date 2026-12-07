@@ -7,6 +7,8 @@ import fi.evident.apina.java.model.type.TypeEnvironment
 import fi.evident.apina.model.*
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
+import kotlin.metadata.KmType
+import kotlin.metadata.isNullable
 
 /**
  * Translates Jackson classes to model types.
@@ -17,10 +19,10 @@ internal class JacksonTypeTranslator(
     private val api: ApiDefinition
 ) {
 
-    fun translateClass(javaClass: JavaClass, typeName: ApiTypeName, env: TypeEnvironment): ApiType {
+    fun translateClass(javaClass: JavaClass, typeName: ApiTypeName): ApiType {
         val jsonValueMethod = javaClass.findMethodWithAnnotation(JSON_VALUE)
         if (jsonValueMethod != null) {
-            api.addTypeAlias(typeName, typeTranslator.translateType(jsonValueMethod.returnType, env))
+            api.addTypeAlias(typeName, typeTranslator.translateType(jsonValueMethod.returnType, TypeEnvironment.empty()))
             return ApiType.BlackBox(typeName)
         }
 
@@ -36,14 +38,14 @@ internal class JacksonTypeTranslator(
                     createDiscriminatedUnion(javaClass, typeInfo)
                 }
                 else -> {
-                    val classDefinition = ClassDefinition(typeName)
+                    val classDefinition = ClassDefinition(typeName, javaClass.schema.variables.map { it.name })
 
                     // We must first add the definition to api and only then proceed to
                     // initialize it because initialization of properties could refer
                     // back to this same class and we'd get infinite recursion if the
                     // class is not already installed.
                     api.addClassDefinition(classDefinition)
-                    initClassDefinition(classDefinition, BoundClass(javaClass, env))
+                    initClassDefinition(classDefinition, BoundClass(javaClass, TypeEnvironment.empty()))
                 }
             }
         }
@@ -60,15 +62,22 @@ internal class JacksonTypeTranslator(
         check(include == "PROPERTY") { "Only 'include=PROPERTY' is supported for @JsonTypeInfo (in ${javaClass.name})" }
         check(property.isNotEmpty()) { "No 'property' defined for @JsonTypeInfo (in ${javaClass.name})" }
 
-        val union = DiscriminatedUnionDefinition(typeTranslator.classNameForType(javaClass.type.toBasicType()), property)
+        val union = DiscriminatedUnionDefinition(
+            typeTranslator.classNameForType(JavaType.Basic(javaClass.name)),
+            property,
+            javaClass.schema.variables.map { it.name }
+        )
 
         // Add this before further processing because the type may be recursively referenced inside subclasses
         api.addDiscriminatedUnion(union)
 
         for ((name, cl) in findSubtypes(javaClass)) {
-            val def = ClassDefinition(typeTranslator.classNameForDiscriminatedUnionMember(union.type, javaClass.type.toBasicType(), cl.type.toBasicType()))
+            val def = ClassDefinition(
+                typeTranslator.classNameForDiscriminatedUnionMember(union.type, JavaType.Basic(javaClass.name), JavaType.Basic(cl.name)),
+                cl.schema.variables.map { it.name }
+            )
             initClassDefinition(def, BoundClass(cl, TypeEnvironment.empty()))
-            union.addType(name, def)
+            union.addType(name, def, typeTranslator.unionTypeArgumentsForMember(javaClass, cl))
         }
     }
 
@@ -145,7 +154,10 @@ internal class JacksonTypeTranslator(
                 )
 
         } else if (acceptProperty(name)) {
-            val type = typeTranslator.translateType(javaType, element, boundClass.environment)
+            val kmType = boundClass.javaClass.kotlinMetadata?.properties?.find { it.name == name }?.returnType
+            val enrichedType = javaType.withKotlinNullability(kmType)
+
+            val type = typeTranslator.translateType(enrichedType, element, boundClass.environment) { ApiType.Variable(it) }
             classDefinition.addProperty(PropertyDefinition(prefix + name + suffix, type))
         }
     }
@@ -202,4 +214,25 @@ internal class JacksonTypeTranslator(
 
         private fun JavaAnnotation.isIgnore() = getAttribute("value") ?: true
     }
+}
+
+private fun JavaType.withKotlinNullability(kmType: KmType?): JavaType {
+    if (kmType == null) return this
+
+    val args = when (this) {
+        is JavaType.Parameterized -> {
+            val kmArguments = kmType.arguments
+            JavaType.Parameterized(baseType, arguments.mapIndexed { i, arg ->
+                arg.withKotlinNullability(kmArguments.getOrNull(i)?.type)
+            })
+        }
+
+        is JavaType.Array ->
+            JavaType.Array(elementType.withKotlinNullability(kmType.arguments.singleOrNull()?.type))
+
+        else ->
+            this
+    }
+
+    return if (kmType.isNullable) args.nullable() else args
 }

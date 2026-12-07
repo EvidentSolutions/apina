@@ -221,9 +221,135 @@ class TypeTranslatorTest {
 
     @Test
     fun `generic type without known parameters`() {
+        // A raw/wildcard use-site doesn't give us any information about its type
+        // arguments, but the class's own canonical shape is unaffected: it's built
+        // once, independently of the use-site, with its own type variable left open.
         val classDefinition = translateClass<GenericType<*>>()
 
-        assertHasProperties(classDefinition, "genericField" to ApiType.Primitive.ANY)
+        assertEquals(listOf("T"), classDefinition.typeVariables)
+        assertHasProperties(classDefinition, "genericField" to ApiType.Variable("T"))
+    }
+
+    @Test
+    fun `generic type use site carries type arguments`() {
+        class Container {
+            @Suppress("unused")
+            lateinit var page: GenericType<String>
+        }
+
+        loader.loadClassesFromInheritanceTree<Container>()
+        loader.loadClassesFromInheritanceTree<GenericType<*>>()
+
+        val containerDefinition = translateClass<Container>()
+        val pageType = containerDefinition.properties.single { it.name == "page" }.type
+
+        assertEquals(ApiType.Class(ApiTypeName("GenericType"), listOf(ApiType.Primitive.STRING)), pageType)
+
+        val genericTypeDefinition = api.classDefinitions.single { it.type.name == "GenericType" }
+        assertEquals(listOf("T"), genericTypeDefinition.typeVariables)
+        assertHasProperties(genericTypeDefinition, "genericField" to ApiType.Variable("T"))
+    }
+
+    @Test
+    fun `two instantiations of the same generic type in the same model don't clobber each other`() {
+        class Foo
+        class Bar
+
+        class Container {
+            @Suppress("unused")
+            lateinit var foo: GenericType<Foo>
+
+            @Suppress("unused")
+            lateinit var bar: GenericType<Bar>
+        }
+
+        loader.loadClassesFromInheritanceTree<Container>()
+        loader.loadClassesFromInheritanceTree<GenericType<*>>()
+        loader.loadClassesFromInheritanceTree<Foo>()
+        loader.loadClassesFromInheritanceTree<Bar>()
+
+        val containerDefinition = translateClass<Container>()
+
+        assertEquals(
+            ApiType.Class(ApiTypeName("GenericType"), listOf(ApiType.Class("Foo"))),
+            containerDefinition.properties.single { it.name == "foo" }.type
+        )
+        assertEquals(
+            ApiType.Class(ApiTypeName("GenericType"), listOf(ApiType.Class("Bar"))),
+            containerDefinition.properties.single { it.name == "bar" }.type
+        )
+
+        // only one shared ClassDefinition for GenericType, not one per instantiation
+        assertEquals(1, api.classDefinitions.count { it.type.name == "GenericType" })
+    }
+
+    @Test
+    fun `generic type with two type parameters`() {
+        class Pair2<A, B>(@Suppress("unused") val first: A, @Suppress("unused") val second: B)
+
+        class Container {
+            @Suppress("unused")
+            lateinit var pair: Pair2<String, Int>
+        }
+
+        loader.loadClassesFromInheritanceTree<Container>()
+        loader.loadClassesFromInheritanceTree<Pair2<*, *>>()
+
+        translateClass<Container>()
+
+        val pairDefinition = api.classDefinitions.single { it.type.name == "Pair2" }
+        assertEquals(listOf("A", "B"), pairDefinition.typeVariables)
+        assertHasProperties(
+            pairDefinition,
+            "first" to ApiType.Variable("A"),
+            "second" to ApiType.Variable("B")
+        )
+    }
+
+    @Test
+    fun `nested generics`() {
+        class Box<T>(@Suppress("unused") val value: T)
+
+        class Container {
+            @Suppress("unused")
+            lateinit var boxOfBoxes: Box<Box<String>>
+        }
+
+        loader.loadClassesFromInheritanceTree<Container>()
+        loader.loadClassesFromInheritanceTree<Box<*>>()
+
+        val containerDefinition = translateClass<Container>()
+
+        assertEquals(
+            ApiType.Class(
+                ApiTypeName("Box"),
+                listOf(ApiType.Class(ApiTypeName("Box"), listOf(ApiType.Primitive.STRING)))
+            ),
+            containerDefinition.properties.single { it.name == "boxOfBoxes" }.type
+        )
+    }
+
+    @Test
+    fun `generic type used recursively doesn't infinitely loop`() {
+        class TreeNode<T>(@Suppress("unused") val value: T, @Suppress("unused") val children: List<TreeNode<T>>)
+
+        class Container {
+            @Suppress("unused")
+            lateinit var tree: TreeNode<String>
+        }
+
+        loader.loadClassesFromInheritanceTree<Container>()
+        loader.loadClassesFromInheritanceTree<TreeNode<*>>()
+
+        translateClass<Container>()
+
+        val treeDefinition = api.classDefinitions.single { it.type.name == "TreeNode" }
+        assertEquals(listOf("T"), treeDefinition.typeVariables)
+        assertHasProperties(
+            treeDefinition,
+            "value" to ApiType.Variable("T"),
+            "children" to ApiType.Array(ApiType.Class(ApiTypeName("TreeNode"), listOf(ApiType.Variable("T"))))
+        )
     }
 
     @Test
@@ -307,14 +433,38 @@ class TypeTranslatorTest {
             assertEquals("Vehicle", definition.type.name)
             assertEquals("type", definition.discriminator)
 
-            val types = definition.types
-            assertEquals(2, types.size)
-            assertEquals(setOf("car", "truck"), types.keys)
-            assertEquals("Car", types["car"]?.type?.name)
-            assertEquals("Truck", types["truck"]?.type?.name)
+            val members = definition.members
+            assertEquals(2, members.size)
+            assertEquals(setOf("car", "truck"), members.map { it.discriminator }.toSet())
+            assertEquals("Car", members.find { it.discriminator == "car" }?.classDefinition?.type?.name)
+            assertEquals("Truck", members.find { it.discriminator == "truck" }?.classDefinition?.type?.name)
 
             // ensure that subclasses themselves are not translated
             assertEquals(0, api.classDefinitions.size)
+        }
+
+        @Test
+        fun `members that fix some of the union's own type variables`() {
+            loader.loadClassesFromInheritanceTree<GenericEither<*, *>>()
+            loader.loadClassesFromInheritanceTree<GenericEither.Left<*>>()
+            loader.loadClassesFromInheritanceTree<GenericEither.Right<*>>()
+
+            translator.translateType(
+                JavaType.basic<GenericEither<*, *>>(),
+                MockAnnotatedElement(),
+                TypeEnvironment.empty()
+            )
+
+            val definition = api.discriminatedUnionDefinitions.single()
+            assertEquals(listOf("L", "R"), definition.typeVariables)
+
+            val left = requireNotNull(definition.members.find { it.discriminator == "left" })
+            assertEquals(listOf("L"), left.classDefinition.typeVariables)
+            assertEquals(listOf(ApiType.Variable("L"), ApiType.Primitive.ANY), left.typeArguments)
+
+            val right = requireNotNull(definition.members.find { it.discriminator == "right" })
+            assertEquals(listOf("R"), right.classDefinition.typeVariables)
+            assertEquals(listOf(ApiType.Primitive.ANY, ApiType.Variable("R")), right.typeArguments)
         }
 
         @Test
@@ -331,11 +481,11 @@ class TypeTranslatorTest {
             assertEquals("Vehicle2", definition.type.name)
             assertEquals("type", definition.discriminator)
 
-            val types = definition.types
-            assertEquals(2, types.size)
-            assertEquals(setOf("car", "truck"), types.keys)
-            assertEquals("Car", types["car"]?.type?.name)
-            assertEquals("Truck", types["truck"]?.type?.name)
+            val members = definition.members
+            assertEquals(2, members.size)
+            assertEquals(setOf("car", "truck"), members.map { it.discriminator }.toSet())
+            assertEquals("Car", members.find { it.discriminator == "car" }?.classDefinition?.type?.name)
+            assertEquals("Truck", members.find { it.discriminator == "truck" }?.classDefinition?.type?.name)
 
             // ensure that subclasses themselves are not translated
             assertEquals(0, api.classDefinitions.size)
@@ -345,21 +495,26 @@ class TypeTranslatorTest {
         fun `top-level subclasses should not be qualified in QUALIFIED_DISCRIMINATED_UNIONS mode`() {
             val qualifiedApi = ApiDefinition()
             val qualifiedSettings = TranslationSettings()
-            qualifiedSettings.nestedClassNameMode = fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED_DISCRIMINATED_UNIONS
+            qualifiedSettings.nestedClassNameMode =
+                fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED_DISCRIMINATED_UNIONS
             val qualifiedTranslator = TypeTranslator(qualifiedSettings, model, qualifiedApi)
 
             loader.loadClassesFromInheritanceTree<TopLevelVehicle>()
             loader.loadClassesFromInheritanceTree<TopLevelCar>()
             loader.loadClassesFromInheritanceTree<TopLevelBike>()
 
-            qualifiedTranslator.translateType(JavaType.basic<TopLevelVehicle>(), MockAnnotatedElement(), TypeEnvironment.empty())
+            qualifiedTranslator.translateType(
+                JavaType.basic<TopLevelVehicle>(),
+                MockAnnotatedElement(),
+                TypeEnvironment.empty()
+            )
 
             assertEquals(1, qualifiedApi.discriminatedUnionDefinitions.size)
             val definition = qualifiedApi.discriminatedUnionDefinitions.first()
             assertEquals("TopLevelVehicle", definition.type.name)
 
             // Top-level subclasses should NOT be qualified with the sealed class name
-            val memberTypes = definition.types.values.map { it.type.name }.toSet()
+            val memberTypes = definition.members.map { it.classDefinition.type.name }.toSet()
             assertEquals(setOf("TopLevelCar", "TopLevelBike"), memberTypes)
         }
 
@@ -367,21 +522,26 @@ class TypeTranslatorTest {
         fun `nested subclasses should be qualified in QUALIFIED_DISCRIMINATED_UNIONS mode`() {
             val qualifiedApi = ApiDefinition()
             val qualifiedSettings = TranslationSettings()
-            qualifiedSettings.nestedClassNameMode = fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED_DISCRIMINATED_UNIONS
+            qualifiedSettings.nestedClassNameMode =
+                fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED_DISCRIMINATED_UNIONS
             val qualifiedTranslator = TypeTranslator(qualifiedSettings, model, qualifiedApi)
 
             loader.loadClassesFromInheritanceTree<Vehicle>()
             loader.loadClassesFromInheritanceTree<Vehicle.Car>()
             loader.loadClassesFromInheritanceTree<Vehicle.Truck>()
 
-            qualifiedTranslator.translateType(JavaType.basic<Vehicle>(), MockAnnotatedElement(), TypeEnvironment.empty())
+            qualifiedTranslator.translateType(
+                JavaType.basic<Vehicle>(),
+                MockAnnotatedElement(),
+                TypeEnvironment.empty()
+            )
 
             assertEquals(1, qualifiedApi.discriminatedUnionDefinitions.size)
             val definition = qualifiedApi.discriminatedUnionDefinitions.first()
             assertEquals("Vehicle", definition.type.name)
 
             // Nested subclasses SHOULD be qualified with the parent class name
-            val memberTypes = definition.types.values.map { it.type.name }.toSet()
+            val memberTypes = definition.members.map { it.classDefinition.type.name }.toSet()
             assertEquals(setOf("Vehicle_Car", "Vehicle_Truck"), memberTypes)
         }
     }
@@ -450,6 +610,16 @@ class TypeTranslatorTest {
     abstract class Vehicle {
         class Car : Vehicle()
         class Truck : Vehicle()
+    }
+
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+    @JsonSubTypes(
+        JsonSubTypes.Type(value = GenericEither.Left::class, name = "left"),
+        JsonSubTypes.Type(value = GenericEither.Right::class, name = "right")
+    )
+    abstract class GenericEither<L, R> {
+        class Left<L>(val value: L) : GenericEither<L, Nothing>()
+        class Right<R>(val value: R) : GenericEither<Nothing, R>()
     }
 
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
