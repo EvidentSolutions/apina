@@ -62,32 +62,33 @@ class SwiftGenerator(val api: ApiDefinition, val settings: TranslationSettings) 
 
     private fun writeDiscriminatedUnion(definition: DiscriminatedUnionDefinition) {
         out.writeBlock("enum ${definition.type.name}") {
-            for (classDef in definition.types.values) {
-                val body = classDef.properties.joinToString(", ") { "${it.name}: ${it.type.toSwift()}" }
-                out.writeLine("case ${classDef.type.name}($body)")
+            for (member in definition.members) {
+                val body = member.classDefinition.properties.joinToString(", ") { "${it.name}: ${it.type.toSwift()}" }
+                out.writeLine("case ${member.classDefinition.type.name}($body)")
             }
         }
 
         out.writeLine()
 
         out.writeBlock("extension ${definition.type.name}: Codable") {
-            val propertyNames = definition.types.values.flatMap { it.properties }.map { it.name }.toSortedSet()
+            val propertyNames = definition.members.flatMap { it.classDefinition.properties }.map { it.name }.toSortedSet()
 
             out.writeBlock("private enum CodingKeys: CodingKey") {
                 out.writeLine("case ${definition.discriminator}, ${propertyNames.joinToString(", ")}")
             }
 
             out.writeBlock("private enum Discriminator: String, Codable") {
-                out.writeLine("case ${definition.types.keys.joinToString(", ")}")
+                out.writeLine("case ${definition.members.joinToString(", ") { it.discriminator }}")
             }
 
             out.writeBlock("func encode(to encoder: Encoder) throws") {
                 out.writeLine("var container = encoder.container(keyedBy: CodingKeys.self)")
                 out.writeBlock("switch self") {
-                    for ((key, member) in definition.types) {
-                        out.writeDedentedLine("case let .${member.type.name}(${member.properties.joinToString(", ") { it.name }}):")
-                        out.writeLine("try container.encode(Discriminator.$key, forKey: .${definition.discriminator})")
-                        for (property in member.properties)
+                    for (member in definition.members) {
+                        val classDef = member.classDefinition
+                        out.writeDedentedLine("case let .${classDef.type.name}(${classDef.properties.joinToString(", ") { it.name }}):")
+                        out.writeLine("try container.encode(Discriminator.${member.discriminator}, forKey: .${definition.discriminator})")
+                        for (property in classDef.properties)
                             out.writeLine("try container.encode(${property.name}, forKey: .${property.name})")
                     }
                 }
@@ -97,9 +98,9 @@ class SwiftGenerator(val api: ApiDefinition, val settings: TranslationSettings) 
                 out.writeLine("let container = try decoder.container(keyedBy: CodingKeys.self)")
                 out.writeLine("let type = try container.decode(Discriminator.self, forKey: .${definition.discriminator})")
                 out.writeBlock("switch type") {
-                    for ((key, member) in definition.types) {
-                        out.writeDedentedLine("case .$key:")
-                        out.writeCall("self = .${member.type.name}", member.properties.map {
+                    for (m in definition.members) {
+                        out.writeDedentedLine("case .${m.discriminator}:")
+                        out.writeCall("self = .${m.classDefinition.type.name}", m.classDefinition.properties.map {
                             it.name to "try container.decode(${it.type.toSwift()}.self, forKey: .${it.name})"
                         })
                         out.writeLine()
@@ -113,7 +114,8 @@ class SwiftGenerator(val api: ApiDefinition, val settings: TranslationSettings) 
 internal fun ApiType.toSwift(): String = when (this) {
     is ApiType.Array -> "[${elementType.toSwift()}]"
     is ApiType.BlackBox -> name.name
-    is ApiType.Class -> name.name
+    is ApiType.Class -> name.name // TODO: Swift output doesn't support generics yet; type arguments are dropped.
+    is ApiType.Variable -> name
     is ApiType.Dictionary -> "[String: ${valueType.toSwift()}]"
     is ApiType.Nullable -> type.toSwift() + "?"
     is ApiType.Primitive -> toSwift()

@@ -16,15 +16,14 @@ sealed interface ApiType {
 
     data class BlackBox(val name: ApiTypeName) : ApiType
 
-    /**
-     * Represents class types.
-     */
-    data class Class(val name: ApiTypeName) : ApiType, Comparable<Class> {
+    data class Class(val name: ApiTypeName, val typeArguments: List<ApiType> = emptyList()) : ApiType, Comparable<Class> {
 
-        constructor(name: String) : this(ApiTypeName(name))
+        constructor(name: String, typeArguments: List<ApiType> = emptyList()) : this(ApiTypeName(name), typeArguments)
 
         override fun compareTo(other: Class) = name.compareTo(other.name)
     }
+
+    data class Variable(val name: String) : ApiType
 
     data class Dictionary(val valueType: ApiType) : ApiType
 
