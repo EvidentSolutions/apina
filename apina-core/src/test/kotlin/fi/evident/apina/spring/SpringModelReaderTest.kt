@@ -175,6 +175,21 @@ class SpringModelReaderTest {
     }
 
     @Test
+    fun `star-projected ResponseEntity return type falls back to the JVM-level signature`() {
+        @Suppress("unused")
+        @RestController
+        class MyController {
+
+            @RequestMapping("/foo")
+            fun get(): ResponseEntity<*> = error("dummy")
+        }
+
+        val group = readModel<MyController>().endpointGroups.single()
+
+        assertEquals(ApiType.Primitive.ANY, group.endpointByName("get").responseBody)
+    }
+
+    @Test
     fun `extra arguments are not added to model`() {
 
         class Foo
