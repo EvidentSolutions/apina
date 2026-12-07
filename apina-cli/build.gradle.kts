@@ -20,6 +20,7 @@ application {
 }
 
 tasks.shadowJar.configure {
+    duplicatesStrategy = DuplicatesStrategy.FAIL
     archiveClassifier.set("")
 }
 
@@ -31,13 +32,13 @@ tasks.startScripts.configure {
     dependsOn(tasks.shadowJar)
 }
 
-val sourcesJar by tasks.registering(Jar::class) {
+tasks.register<Jar>("sourcesJar") {
     dependsOn("classes")
     archiveClassifier.set("sources")
     from(sourceSets.main.get().allSource)
 }
 
-val javadocJar by tasks.registering(Jar::class) {
+tasks.register<Jar>("javadocJar") {
     dependsOn(tasks.javadoc)
     archiveClassifier.set("javadoc")
     from(tasks.javadoc.get().destinationDir)

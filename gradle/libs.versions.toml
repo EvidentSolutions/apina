@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.0.21"
+kotlin = "2.5.0"
 kotlin-serialization = "1.2.2"
 asm = "9.9.1"
 logback = "1.2.9"
@@ -25,6 +25,6 @@ junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", vers
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
-shadow = "com.github.johnrengelman.shadow:8.1.0"
+shadow = "com.gradleup.shadow:9.6.1"
 pluginPublish = "com.gradle.plugin-publish:1.2.0"
 vanniktech-publish = { id = "com.vanniktech.maven.publish", version = "0.34.0" }

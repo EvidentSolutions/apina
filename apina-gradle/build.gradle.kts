@@ -5,7 +5,7 @@ plugins {
     `java-gradle-plugin`
 }
 
-val shadowImplementation by configurations.creating
+val shadowImplementation = configurations.create("shadowImplementation")
 
 configurations.compileOnly.configure {
     extendsFrom(shadowImplementation)
@@ -44,6 +44,7 @@ tasks.shadowJar.configure {
     archiveBaseName.set("apina-gradle")
     archiveAppendix.set("")
     archiveClassifier.set("")
+    duplicatesStrategy = DuplicatesStrategy.FAIL
 
     configurations = listOf(shadowImplementation)
 }

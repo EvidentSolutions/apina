@@ -53,6 +53,7 @@ tasks.shadowJar {
     archiveBaseName.set("apina-core")
     archiveAppendix.set("")
     archiveClassifier.set("")
+    duplicatesStrategy = DuplicatesStrategy.FAIL
     relocate("org.objectweb.asm", "fi.evident.apina.libs.org.objectweb.asm")
     dependencies {
         include(dependency(libs.asm.get()))
@@ -63,13 +64,13 @@ tasks.jar {
     archiveClassifier.set("plain")
 }
 
-val sourcesJar by tasks.registering(Jar::class) {
+tasks.register<Jar>("sourcesJar") {
     dependsOn("classes")
     archiveClassifier.set("sources")
     from(sourceSets.main.get().allSource)
 }
 
-val javadocJar by tasks.registering(Jar::class) {
+tasks.register<Jar>("javadocJar") {
     dependsOn(tasks.javadoc)
     archiveClassifier.set("javadoc")
     from(tasks.javadoc.get().destinationDir)

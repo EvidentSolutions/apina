@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_3
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
@@ -22,6 +23,8 @@ configure(allprojects) {
     tasks.withType<KotlinCompile> {
         compilerOptions {
             jvmTarget = JVM_1_8
+            languageVersion = KOTLIN_2_3
+            apiVersion = KOTLIN_2_3
         }
     }
 
@@ -34,7 +37,7 @@ tasks.register("publish") {
     group = "publishing"
     description = "Publishes all artifacts"
 
-    dependsOn(tasks.findByPath(":apina-gradle:publishPlugins"))
-    dependsOn(tasks.findByPath(":apina-core:publish"))
-    dependsOn(tasks.findByPath(":apina-cli:publish"))
+    dependsOn(tasks.getByPath(":apina-gradle:publishPlugins"))
+    dependsOn(tasks.getByPath(":apina-core:publish"))
+    dependsOn(tasks.getByPath(":apina-cli:publish"))
 }
