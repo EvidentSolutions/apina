@@ -74,8 +74,13 @@ class SpringModelReader private constructor(private val classes: JavaModel, priv
             return null
 
         val kotlinType = method.kotlinReturnType
-        return if (kotlinType != null)
-            typeTranslator.translateKotlinType(unwrapReturnType(kotlinType), env)
+        val unwrappedKotlinType = kotlinType?.let { unwrapReturnType(it) }
+
+        // A star-projected wrapper argument (e.g. `ResponseEntity<*>`) has no KmType to recurse
+        // into (KmTypeProjection.type is null only for that case) -- fall back to the JVM-level
+        // signature instead, which always has a concrete (possibly wildcard) type argument.
+        return if (unwrappedKotlinType != null)
+            typeTranslator.translateKotlinType(unwrappedKotlinType, env)
         else
             typeTranslator.translateType(unwrapReturnType(method.returnType), method, env)
     }
@@ -91,11 +96,11 @@ class SpringModelReader private constructor(private val classes: JavaModel, priv
         return type
     }
 
-    private fun unwrapReturnType(type: KmType): KmType {
+    private fun unwrapReturnType(type: KmType): KmType? {
         if (type.arguments.isNotEmpty()) {
             val first = type.classifier as? KmClassifier.Class ?: error("Classifier of return type is not a class: ${type.classifier}")
             if (typeTranslator.resolveJavaTypeForKotlinClassName(first.name) in RESPONSE_WRAPPERS)
-                return type.arguments.first().type ?: error("Failed to unwrap response wrapper type for ${first.name}")
+                return type.arguments.first().type
         }
 
         return type
