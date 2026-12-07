@@ -1,4 +1,4 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
 import java.net.URI
 
 plugins {
@@ -30,22 +30,22 @@ dependencies {
 }
 
 tasks.compileTestJava {
-    sourceCompatibility = "17"
-    targetCompatibility = "17"
+    sourceCompatibility = "21"
+    targetCompatibility = "21"
     javaCompiler.set(javaToolchains.compilerFor {
-        languageVersion = JavaLanguageVersion.of(17)
+        languageVersion = JavaLanguageVersion.of(21)
     })
 }
 
 tasks.compileTestKotlin {
     compilerOptions {
-        jvmTarget = JVM_17
+        jvmTarget = JVM_21
     }
 }
 
 tasks.test {
     javaLauncher.set(javaToolchains.launcherFor {
-        languageVersion = JavaLanguageVersion.of(17)
+        languageVersion = JavaLanguageVersion.of(21)
     })
 }
 
