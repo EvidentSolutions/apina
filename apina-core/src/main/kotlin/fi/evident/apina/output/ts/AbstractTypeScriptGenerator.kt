@@ -308,7 +308,7 @@ internal abstract class AbstractTypeScriptGenerator(
         }
 
         type is ApiType.Primitive -> type.toTypeScript()
-        type is ApiType.Array -> qualifiedTypeName(type.elementType) + "[]"
+        type is ApiType.Array -> arrayTypeScript(type.elementType, qualifiedTypeName(type.elementType))
         settings.isImportedOrBrandedType(ApiTypeName(type.toTypeScript())) -> type.toTypeScript()
         else -> type.toTypeScript()
     }
@@ -440,7 +440,7 @@ internal class ImportDefinition(val name: String, val onlyType: Boolean = false)
 }
 
 internal fun ApiType.toTypeScript(optionalTypeMode: OptionalTypeMode): String = when (this) {
-    is ApiType.Array -> elementType.toTypeScript(optionalTypeMode) + "[]"
+    is ApiType.Array -> arrayTypeScript(elementType, elementType.toTypeScript(optionalTypeMode))
     is ApiType.BlackBox -> name.name
     is ApiType.Class -> name.name + typeArguments.formatTypeParams { it.toTypeScript(optionalTypeMode) }
     is ApiType.Variable -> name
@@ -452,6 +452,9 @@ internal fun ApiType.toTypeScript(optionalTypeMode: OptionalTypeMode): String = 
 
     is ApiType.Primitive -> toTypeScript()
 }
+
+private fun arrayTypeScript(elementType: ApiType, elementTypeScript: String): String =
+    if (elementType is ApiType.Nullable) "($elementTypeScript)[]" else "$elementTypeScript[]"
 
 private fun ApiType.Primitive.toTypeScript(): String = when (this) {
     ApiType.Primitive.ANY -> "any"

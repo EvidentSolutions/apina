@@ -402,6 +402,7 @@ class KotlinSerializationTypeTranslatorTest {
             val mutableList: MutableList<Int>,
             val mutableCollection: MutableList<Int>,
             val mutableMap: MutableMap<String, Int>,
+            val nullableStringList: List<String?>,
         )
 
         val classDefinition = translateClass<MyClass>()
@@ -409,6 +410,7 @@ class KotlinSerializationTypeTranslatorTest {
         assertHasProperties(
             classDefinition,
             "stringList" to ApiType.Array(ApiType.Primitive.STRING),
+            "nullableStringList" to ApiType.Array(ApiType.Primitive.STRING.nullable()),
             "intCollection" to ApiType.Array(ApiType.Primitive.INTEGER),
             "doubleSet" to ApiType.Array(ApiType.Primitive.FLOAT),
             "stringIntMap" to ApiType.Dictionary(ApiType.Primitive.INTEGER),

@@ -10,12 +10,11 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import kotlin.test.assertContains
-import kotlin.test.assertEquals
 
 class CodeGenerationTest {
 
     @Serializable
-    class Employee(@Suppress("unused") val name: String)
+    class Employee(@Suppress("unused") val name: String, @Suppress("unused") val nicknames: List<String?>)
 
     @Serializable
     class Department(@Suppress("unused") val name: String)
@@ -44,6 +43,13 @@ class CodeGenerationTest {
     fun `nullable result type`() {
         assertContains(output, """
             findOptionalEmployee(): Promise<Employee | null>
+        """.trimIndent())
+    }
+
+    @Test
+    fun `array of nullable element type`() {
+        assertContains(output, """
+            nicknames: (string | null)[];
         """.trimIndent())
     }
 
