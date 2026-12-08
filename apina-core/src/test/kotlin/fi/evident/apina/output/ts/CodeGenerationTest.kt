@@ -1,0 +1,65 @@
+package fi.evident.apina.output.ts
+
+import fi.evident.apina.java.model.JavaModel
+import fi.evident.apina.java.reader.TestClassMetadataLoader
+import fi.evident.apina.model.settings.TranslationSettings
+import fi.evident.apina.spring.SpringModelReader
+import kotlinx.serialization.Serializable
+import org.junit.jupiter.api.Test
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+
+class CodeGenerationTest {
+
+    @Serializable
+    class Employee(@Suppress("unused") val name: String)
+
+    @Serializable
+    class Department(@Suppress("unused") val name: String)
+
+    @Suppress("unused", "RedundantNullableReturnType")
+    @RestController
+    class EmployeeController {
+
+        @GetMapping("/required-employee")
+        fun findRequiredEmployee(): Employee = error("dummy")
+
+        @GetMapping("/optional-employee")
+        fun findOptionalEmployee(): Employee? = error("dummy")
+    }
+
+    private val output = generate()
+
+    @Test
+    fun `required result type`() {
+        assertContains(output, """
+            findRequiredEmployee(): Promise<Employee>
+        """.trimIndent())
+    }
+
+    @Test
+    fun `nullable result type`() {
+        assertContains(output, """
+            findOptionalEmployee(): Promise<Employee | null>
+        """.trimIndent())
+    }
+
+    private fun generate(): String {
+        val settings = TranslationSettings()
+        val model = JavaModel(TestClassMetadataLoader().apply {
+            loadClassesFromInheritanceTree<EmployeeController>()
+            loadClassesFromInheritanceTree<Employee>()
+            loadClassesFromInheritanceTree<Department>()
+            loadClassesFromInheritanceTree<GetMapping>()
+            loadClassesFromInheritanceTree<RequestParam>()
+        })
+
+        val api = SpringModelReader.readApiDefinition(model, settings)
+        val generator = TypeScriptES6Generator(api, settings)
+        generator.writeApi()
+        return generator.output
+    }
+}

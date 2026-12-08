@@ -23,6 +23,7 @@ import fi.evident.apina.spring.SpringTypes.REQUEST_PARAM
 import fi.evident.apina.spring.SpringTypes.RESPONSE_ENTITY
 import fi.evident.apina.spring.SpringTypes.REST_CONTROLLER
 import kotlin.metadata.KmType
+import kotlin.metadata.isNullable
 import org.slf4j.LoggerFactory
 import kotlin.metadata.KmClassifier
 
@@ -79,9 +80,10 @@ class SpringModelReader private constructor(private val classes: JavaModel, priv
         // A star-projected wrapper argument (e.g. `ResponseEntity<*>`) has no KmType to recurse
         // into (KmTypeProjection.type is null only for that case) -- fall back to the JVM-level
         // signature instead, which always has a concrete (possibly wildcard) type argument.
-        return if (unwrappedKotlinType != null)
-            typeTranslator.translateKotlinType(unwrappedKotlinType, env)
-        else
+        return if (unwrappedKotlinType != null) {
+            val type = typeTranslator.translateKotlinType(unwrappedKotlinType, env)
+            if (unwrappedKotlinType.isNullable) type.nullable() else type
+        } else
             typeTranslator.translateType(unwrapReturnType(method.returnType), method, env)
     }
 
