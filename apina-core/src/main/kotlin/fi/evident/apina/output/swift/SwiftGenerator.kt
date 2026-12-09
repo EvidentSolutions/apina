@@ -64,7 +64,7 @@ class SwiftGenerator(val api: ApiDefinition, val settings: TranslationSettings) 
         out.writeBlock("enum ${definition.type.name}") {
             for (member in definition.members) {
                 val body = member.classDefinition.properties.joinToString(", ") { "${it.name}: ${it.type.toSwift()}" }
-                out.writeLine("case ${member.classDefinition.type.name}($body)")
+                out.writeLine("case ${member.discriminator}($body)")
             }
         }
 
@@ -85,10 +85,9 @@ class SwiftGenerator(val api: ApiDefinition, val settings: TranslationSettings) 
                 out.writeLine("var container = encoder.container(keyedBy: CodingKeys.self)")
                 out.writeBlock("switch self") {
                     for (member in definition.members) {
-                        val classDef = member.classDefinition
-                        out.writeDedentedLine("case let .${classDef.type.name}(${classDef.properties.joinToString(", ") { it.name }}):")
+                        out.writeDedentedLine("case let .${member.discriminator}(${member.classDefinition.properties.joinToString(", ") { it.name }}):")
                         out.writeLine("try container.encode(Discriminator.${member.discriminator}, forKey: .${definition.discriminator})")
-                        for (property in classDef.properties)
+                        for (property in member.classDefinition.properties)
                             out.writeLine("try container.encode(${property.name}, forKey: .${property.name})")
                     }
                 }
@@ -100,7 +99,7 @@ class SwiftGenerator(val api: ApiDefinition, val settings: TranslationSettings) 
                 out.writeBlock("switch type") {
                     for (m in definition.members) {
                         out.writeDedentedLine("case .${m.discriminator}:")
-                        out.writeCall("self = .${m.classDefinition.type.name}", m.classDefinition.properties.map {
+                        out.writeCall("self = .${m.discriminator}", m.classDefinition.properties.map {
                             it.name to "try container.decode(${it.type.toSwift()}.self, forKey: .${it.name})"
                         })
                         out.writeLine()
