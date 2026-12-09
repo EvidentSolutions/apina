@@ -22,7 +22,14 @@ class SwiftGenerator(val api: ApiDefinition, val settings: TranslationSettings) 
 
     private fun writeTypes() {
         check(settings.imports.isEmpty()) { "Imports are not yet supported for Swift" }
-        check(settings.brandedPrimitiveTypes.isEmpty()) { "Branded primitive types are not yet supported for Swift" }
+
+        // TODO: these are not branded, but it's better than nothing
+        if (settings.brandedPrimitiveTypes.isNotEmpty()) {
+            for (type in settings.brandedPrimitiveTypes)
+                out.writeLine("typealias ${type.brandedType} = ${type.implementationType.toSwift()}")
+
+            out.writeLine()
+        }
 
         if (api.typeAliases.isNotEmpty()) {
             for ((alias, target) in api.typeAliases)
