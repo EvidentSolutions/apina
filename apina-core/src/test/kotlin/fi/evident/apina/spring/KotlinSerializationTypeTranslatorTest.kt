@@ -1,3 +1,4 @@
+@file:OptIn(ExperimentalSerializationApi::class)
 @file:Suppress("PLUGIN_IS_NOT_ENABLED")
 
 package fi.evident.apina.spring
@@ -16,6 +17,8 @@ import fi.evident.apina.model.settings.TranslationSettings
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import fi.evident.apina.spring.testclasses.ValueInteger
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Required
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -56,6 +59,57 @@ class KotlinSerializationTypeTranslatorTest {
             "fieldWithDefaultWillBeNullable" to ApiType.Primitive.INTEGER.nullable(),
             "nullableParameter" to ApiType.Primitive.INTEGER.nullable(),
             "requiredFieldWithDefaultWillNotBeNullable" to ApiType.Primitive.INTEGER
+        )
+    }
+
+    @Test
+    fun `EncodeDefault marks a defaultable property as optional on input but required on output`() {
+
+        @Suppress("unused")
+        @Serializable
+        class Example(
+            val plainDefault: Int = 42,
+            @EncodeDefault val alwaysEncodedDefault: Int = 42,
+            @EncodeDefault(EncodeDefault.Mode.ALWAYS) val explicitlyAlwaysEncodedDefault: Int = 42,
+            @EncodeDefault(EncodeDefault.Mode.NEVER) val neverEncodedDefault: Int = 42,
+            @Required @EncodeDefault val requiredWinsOverEncodeDefault: Int = 42,
+        )
+
+        val classDefinition = translateClass<Example>()
+
+        assertHasProperties(
+            classDefinition,
+            "plainDefault" to ApiType.Primitive.INTEGER.nullable(),
+            "alwaysEncodedDefault" to ApiType.OptionalOnInput(ApiType.Primitive.INTEGER),
+            "explicitlyAlwaysEncodedDefault" to ApiType.OptionalOnInput(ApiType.Primitive.INTEGER),
+            "neverEncodedDefault" to ApiType.Primitive.INTEGER.nullable(),
+            "requiredWinsOverEncodeDefault" to ApiType.Primitive.INTEGER,
+        )
+    }
+
+    @Test
+    fun `assumeEncodeDefaults setting treats unannotated defaults as encoded, but EncodeDefault NEVER still overrides it`() {
+        val localApi = ApiDefinition()
+        val localSettings = TranslationSettings().apply { assumeEncodeDefaults = true }
+        val localTranslator = TypeTranslator(localSettings, model, localApi)
+
+        @Suppress("unused")
+        @Serializable
+        class Example(
+            val plainDefault: Int = 42,
+            @EncodeDefault(EncodeDefault.Mode.NEVER) val neverEncodedDefault: Int = 42,
+        )
+
+        loader.loadClassesFromInheritanceTree<Example>()
+        localTranslator.translateType(JavaType.basic<Example>(), MockAnnotatedElement(), TypeEnvironment.empty())
+
+        val classDefinition = localApi.classDefinitions.find { it.type.name.startsWith("Example") }
+            ?: fail("could not find class")
+
+        assertHasProperties(
+            classDefinition,
+            "plainDefault" to ApiType.OptionalOnInput(ApiType.Primitive.INTEGER),
+            "neverEncodedDefault" to ApiType.Primitive.INTEGER.nullable(),
         )
     }
 

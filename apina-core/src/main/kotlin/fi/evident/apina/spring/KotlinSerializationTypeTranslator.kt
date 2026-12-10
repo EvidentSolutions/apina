@@ -1,11 +1,13 @@
 package fi.evident.apina.spring
 
+import fi.evident.apina.java.model.EnumValue
 import fi.evident.apina.java.model.JavaClass
 import fi.evident.apina.java.model.JavaModel
 import fi.evident.apina.java.model.type.BoundClass
 import fi.evident.apina.java.model.type.JavaType
 import fi.evident.apina.java.model.type.TypeEnvironment
 import fi.evident.apina.model.*
+import fi.evident.apina.model.settings.TranslationSettings
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import fi.evident.apina.spring.TypeTranslator.Companion.kotlinNameToJavaName
@@ -19,7 +21,8 @@ import kotlin.metadata.jvm.syntheticMethodForAnnotations
 internal class KotlinSerializationTypeTranslator(
     private val typeTranslator: TypeTranslator,
     private val classes: JavaModel,
-    private val api: ApiDefinition
+    private val api: ApiDefinition,
+    private val settings: TranslationSettings
 ) {
 
     private val discriminatorProperty = "type"
@@ -134,8 +137,24 @@ internal class KotlinSerializationTypeTranslator(
             var type = typeTranslator.translateKotlinType(property.returnType, env) { id ->
                 ApiType.Variable(ownTypeVariableNamesById[id] ?: "T$id")
             }
-            if (property.returnType.isNullable || (hasInitializer && annotationSource?.findAnnotation(REQUIRED) == null))
-                type = type.nullable() // TODO: strictly speaking these are undefined and not null
+
+            val isRequired = annotationSource?.findAnnotation(REQUIRED) != null
+            if (property.returnType.isNullable) {
+                type = type.nullable()
+            } else if (hasInitializer && !isRequired) {
+                val encodeDefaultAnnotation = annotationSource?.findAnnotation(ENCODE_DEFAULT)
+                val encodedByDefault = if (encodeDefaultAnnotation != null)
+                    encodeDefaultAnnotation.getAttribute<EnumValue>("mode")?.constant != "NEVER"
+                else
+                    settings.assumeEncodeDefaults
+
+                // A default that is reliably encoded is only optional for the caller, not for
+                // the server's response; one that isn't reliably encoded may be absent either way.
+                type = if (encodedByDefault)
+                    ApiType.OptionalOnInput(type)
+                else
+                    type.nullable() // TODO: strictly speaking these are undefined and not null
+            }
 
             classDefinition.addProperty(PropertyDefinition(propertyName, type))
 
@@ -150,6 +169,7 @@ internal class KotlinSerializationTypeTranslator(
         private val TRANSIENT = JavaType.Basic("kotlinx.serialization.Transient")
         private val SERIAL_NAME = JavaType.Basic("kotlinx.serialization.SerialName")
         private val REQUIRED = JavaType.Basic("kotlinx.serialization.Required")
+        private val ENCODE_DEFAULT = JavaType.Basic("kotlinx.serialization.EncodeDefault")
     }
 }
 

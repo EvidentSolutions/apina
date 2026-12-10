@@ -4,6 +4,7 @@ import fi.evident.apina.java.model.JavaModel
 import fi.evident.apina.java.reader.TestClassMetadataLoader
 import fi.evident.apina.model.settings.TranslationSettings
 import fi.evident.apina.spring.SpringModelReader
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import org.junit.jupiter.api.Test
 import org.springframework.web.bind.annotation.GetMapping
@@ -14,7 +15,11 @@ import kotlin.test.assertContains
 class CodeGenerationTest {
 
     @Serializable
-    class Employee(@Suppress("unused") val name: String, @Suppress("unused") val nicknames: List<String?>)
+    class Employee(
+        @Suppress("unused") val name: String,
+        @Suppress("unused") val nicknames: List<String?>,
+        @Suppress("unused") @EncodeDefault val title: String = "Engineer"
+    )
 
     @Serializable
     class Department(@Suppress("unused") val name: String)
@@ -50,6 +55,25 @@ class CodeGenerationTest {
     fun `array of nullable element type`() {
         assertContains(output, """
             nicknames: (string | null)[];
+        """.trimIndent())
+    }
+
+    @Test
+    fun `property with EncodeDefault generates an Input variant with the property made optional`() {
+        assertContains(output, """
+            export interface Employee {
+                name: string;
+                nicknames: (string | null)[];
+                title: string;
+            }
+        """.trimIndent())
+
+        assertContains(output, """
+            export interface Employee_Input {
+                name: string;
+                nicknames: (string | null)[];
+                title?: string;
+            }
         """.trimIndent())
     }
 

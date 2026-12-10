@@ -25,6 +25,7 @@ class TranslationSettings {
     var nestedClassNameMode = NestedClassNameMode.UNQUALIFIED
     var removedUrlPrefix = ""
     var reexportImports = false
+    var assumeEncodeDefaults = false
 
     fun isBlackBoxClass(name: String) = name in blackBoxClasses
 
