@@ -10,7 +10,6 @@ import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import fi.evident.apina.spring.TypeTranslator.Companion.kotlinNameToJavaName
 import kotlin.metadata.*
-import kotlin.metadata.jvm.fieldSignature
 import kotlin.metadata.jvm.syntheticMethodForAnnotations
 
 /**
@@ -104,11 +103,11 @@ internal class KotlinSerializationTypeTranslator(
             val metadata = cl.javaClass.kotlinMetadata ?: continue
             val primaryConstructor = metadata.constructors.find { !it.isSecondary } ?: continue
 
-            for (property in metadata.properties.filter { it.fieldSignature != null }) {
-                val parameter = primaryConstructor.valueParameters.find { it.name == property.name }
+            for (parameter in primaryConstructor.valueParameters) {
+                val property = metadata.properties.find { it.name == parameter.name } ?: continue
                 processProperty(
                     cl.javaClass, cl.environment, property, classDefinition,
-                    hasInitializer = parameter == null || parameter.declaresDefaultValue,
+                    hasInitializer = parameter.declaresDefaultValue,
                 )
             }
         }

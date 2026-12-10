@@ -241,37 +241,26 @@ class KotlinSerializationTypeTranslatorTest {
     @Test
     fun `inherited fields`() {
         @Serializable
-        open class ParentClass(val parentParameter: Int) {
-            var parentProperty = "string"
-
-            @Required
-            var requiredParentProperty = "string"
-
+        open class ParentClass(
+            val parentParameter: Int,
+            @Required val requiredParentProperty: String = "string",
+            val parentProperty: String = "string"
+        ) {
             val propertyWithoutBackingField: String
-                get() = "no-included"
+                get() = "not included"
         }
 
         @Serializable
-        class ChildClass(val ownParameter: Int) : ParentClass(42) {
-            var ownProperty = "string"
-
-            @Required
-            var requiredOwnProperty = "string"
-
-            @Transient
-            private var transientPrivateProperty = "42"
-
-            @SerialName("renamedPrivatePropertyNewName")
-            private var renamedPrivateProperty = "42"
-
-            private var privateProperty = "42"
-
-            @Required
-            private var requiredPrivateProperty = "42"
-
-            @Required
-            private var isProperty = false
-        }
+        class ChildClass(
+            val ownParameter: Int,
+            @Required val requiredOwnProperty: String = "string",
+            val ownProperty: String = "string",
+            @Transient val transientProperty: String = "42",
+            @SerialName("renamedPropertyNewName") val renamedProperty: String = "42",
+            private val privateProperty: String = "42",
+            @Required private val requiredPrivateProperty: String = "42",
+            @Required private val isProperty: Boolean = false
+        ) : ParentClass(42, "string", "string")
 
         loader.loadClassesFromInheritanceTree<ParentClass>()
         loader.loadClassesFromInheritanceTree<ChildClass>()
@@ -287,13 +276,26 @@ class KotlinSerializationTypeTranslatorTest {
             "ownProperty" to ApiType.Primitive.STRING.nullable(),
             "requiredOwnProperty" to ApiType.Primitive.STRING,
             "privateProperty" to ApiType.Primitive.STRING.nullable(),
-            "renamedPrivatePropertyNewName" to ApiType.Primitive.STRING.nullable(),
+            "renamedPropertyNewName" to ApiType.Primitive.STRING.nullable(),
             "requiredPrivateProperty" to ApiType.Primitive.STRING,
             "isProperty" to ApiType.Primitive.BOOLEAN,
             "parentParameter" to ApiType.Primitive.INTEGER,
             "parentProperty" to ApiType.Primitive.STRING.nullable(),
             "requiredParentProperty" to ApiType.Primitive.STRING
         )
+    }
+
+    @Test
+    fun `a property outside the primary constructor is never serialized, so it's excluded entirely`() {
+        @Suppress("unused")
+        @Serializable
+        class Foo(val name: String) {
+            var extra: String = "never serialized"
+        }
+
+        val classDefinition = translateClass<Foo>()
+
+        assertHasProperties(classDefinition, "name" to ApiType.Primitive.STRING)
     }
 
     @Test
