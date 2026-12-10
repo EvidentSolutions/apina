@@ -2,6 +2,8 @@
 
 package fi.evident.apina.spring
 
+import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
 import com.fasterxml.jackson.annotation.JsonTypeName
@@ -43,9 +45,15 @@ class TypeTranslatorTest {
         assertEquals(ApiTypeName(ClassWithValueClasses::class.java.simpleName), classDefinition.type)
         assertHasProperties(
             classDefinition,
-            "valueString" to ApiType.Primitive.STRING,
-            "valueInteger" to ApiType.Primitive.INTEGER,
-            "nestedValueInteger" to ApiType.Primitive.INTEGER,
+            // These are body-declared `var`s with a real initializer and no backing
+            // constructor parameter: Jackson leaves them at that initial value when
+            // the JSON omits them, so they're optional on input, same as a defaultable
+            // constructor parameter.
+            "valueString" to ApiType.OptionalOnInput(ApiType.Primitive.STRING),
+            "valueInteger" to ApiType.OptionalOnInput(ApiType.Primitive.INTEGER),
+            "nestedValueInteger" to ApiType.OptionalOnInput(ApiType.Primitive.INTEGER),
+            // Declared as a function (`fun getGetterValue()`), not a Kotlin property:
+            // there's no metadata tying it to any initializer, so it's left untouched.
             "getterValue" to ApiType.Primitive.STRING
         )
     }
@@ -637,6 +645,111 @@ class TypeTranslatorTest {
         JsonSubTypes.Type(value = TopLevelBike::class, name = "bike")
     )
     abstract class TopLevelVehicle
+
+    @Test
+    fun `Jackson treats a defaultable constructor parameter as optional on input`() {
+        @Suppress("unused")
+        class Employee(val name: String, val title: String = "Engineer")
+
+        loader.loadClassesFromInheritanceTree<Employee>()
+        val classDefinition = translateClass<Employee>()
+
+        assertHasProperties(
+            classDefinition,
+            "name" to ApiType.Primitive.STRING,
+            "title" to ApiType.OptionalOnInput(ApiType.Primitive.STRING)
+        )
+    }
+
+    @Test
+    fun `JsonProperty(required = true) does not stop Jackson from treating a default as optional on input`() {
+        // Verified against actual jackson-databind/jackson-module-kotlin behavior: a
+        // Kotlin default on a constructor parameter always wins over `required = true`
+        // when the JSON key is absent, so this annotation can't be used to turn the
+        // property back into a required one.
+        @Suppress("unused")
+        class Employee(val name: String, @get:JsonProperty(required = true) val title: String = "Engineer")
+
+        loader.loadClassesFromInheritanceTree<Employee>()
+        val classDefinition = translateClass<Employee>()
+
+        assertHasProperties(
+            classDefinition,
+            "name" to ApiType.Primitive.STRING,
+            "title" to ApiType.OptionalOnInput(ApiType.Primitive.STRING)
+        )
+    }
+
+    @Test
+    fun `class-level JsonInclude(NON_DEFAULT) makes a defaultable property optional on both sides instead`() {
+        @Suppress("unused")
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+        class Employee(val name: String, val title: String = "Engineer")
+
+        loader.loadClassesFromInheritanceTree<Employee>()
+        val classDefinition = translateClass<Employee>()
+
+        assertHasProperties(
+            classDefinition,
+            "name" to ApiType.Primitive.STRING,
+            "title" to ApiType.Primitive.STRING.nullable()
+        )
+    }
+
+    @Test
+    fun `a nullable defaultable property is folded to Nullable, not OptionalOnInput`() {
+        @Suppress("unused")
+        class Employee(val name: String, val title: String? = "Engineer")
+
+        loader.loadClassesFromInheritanceTree<Employee>()
+        val classDefinition = translateClass<Employee>()
+
+        assertHasProperties(
+            classDefinition,
+            "name" to ApiType.Primitive.STRING,
+            "title" to ApiType.Primitive.STRING.nullable()
+        )
+    }
+
+    @Test
+    fun `a lateinit property with no constructor parameter is left untouched`() {
+        @Suppress("unused")
+        class Employee {
+            lateinit var title: String
+        }
+
+        loader.loadClassesFromInheritanceTree<Employee>()
+        val classDefinition = translateClass<Employee>()
+
+        assertHasProperties(classDefinition, "title" to ApiType.Primitive.STRING)
+    }
+
+    @Test
+    fun `an immutable body-declared val with no setter is left untouched, not treated as optional`() {
+        // Same "Jackson has no way to set this at all" situation as a getter-only
+        // property: no constructor parameter and no setter, so it belongs with the
+        // output-only properties being deferred, not with the defaultable ones.
+        @Suppress("unused")
+        class Employee(val name: String) {
+            val title: String = "Engineer"
+        }
+
+        loader.loadClassesFromInheritanceTree<Employee>()
+        val classDefinition = translateClass<Employee>()
+
+        assertHasProperties(
+            classDefinition,
+            "name" to ApiType.Primitive.STRING,
+            "title" to ApiType.Primitive.STRING
+        )
+    }
+
+    @Test
+    fun `Jackson doesn't detect any default for a plain Java class`() {
+        val classDefinition = translateClass<ClassWithDefaultValueInJava>()
+
+        assertHasProperties(classDefinition, "title" to ApiType.Primitive.STRING)
+    }
 
     private fun translateType(type: JavaType): ApiType =
         translator.translateType(

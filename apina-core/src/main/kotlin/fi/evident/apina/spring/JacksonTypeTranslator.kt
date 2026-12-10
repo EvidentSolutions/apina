@@ -7,8 +7,8 @@ import fi.evident.apina.java.model.type.TypeEnvironment
 import fi.evident.apina.model.*
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
-import kotlin.metadata.KmType
-import kotlin.metadata.isNullable
+import kotlin.metadata.*
+import kotlin.metadata.jvm.fieldSignature
 
 /**
  * Translates Jackson classes to model types.
@@ -154,10 +154,28 @@ internal class JacksonTypeTranslator(
                 )
 
         } else if (acceptProperty(name)) {
-            val kmType = boundClass.javaClass.kotlinMetadata?.properties?.find { it.name == name }?.returnType
+            val metadata = boundClass.javaClass.kotlinMetadata
+            val kmProperty = metadata?.properties?.find { it.name == name }
+            val kmType = kmProperty?.returnType
             val enrichedType = javaType.withKotlinNullability(kmType)
 
-            val type = typeTranslator.translateType(enrichedType, element, boundClass.environment) { ApiType.Variable(it) }
+            var type = typeTranslator.translateType(enrichedType, element, boundClass.environment) { ApiType.Variable(it) }
+
+            if (metadata != null && kmProperty != null && kmProperty.fieldSignature != null &&
+                !kmProperty.isLateinit && kmType?.isNullable != true
+            ) {
+                val primaryConstructor = metadata.constructors.find { !it.isSecondary }
+                val parameter = primaryConstructor?.valueParameters?.find { it.name == name }
+                val hasDefault = parameter?.declaresDefaultValue ?: (kmProperty.setter != null)
+
+                if (hasDefault) {
+                    type = if (boundClass.javaClass.hasNonDefaultJsonInclude())
+                        type.nullable() // TODO: strictly speaking these are undefined and not null
+                    else
+                        ApiType.OptionalOnInput(type)
+                }
+            }
+
             classDefinition.addProperty(PropertyDefinition(prefix + name + suffix, type))
         }
     }
@@ -201,9 +219,13 @@ internal class JacksonTypeTranslator(
     private fun JavaAnnotatedElement.hasExternalIgnoreAnnotation() =
         hasAnnotation(JAVA_BEANS_TRANSIENT) || hasAnnotation(SPRING_DATA_TRANSIENT)
 
+    private fun JavaClass.hasNonDefaultJsonInclude(): Boolean =
+        findAnnotation(JSON_INCLUDE)?.getAttribute<EnumValue>("value")?.constant == "NON_DEFAULT"
+
     companion object {
 
         private val JSON_IGNORE = JavaType.Basic("com.fasterxml.jackson.annotation.JsonIgnore")
+        private val JSON_INCLUDE = JavaType.Basic("com.fasterxml.jackson.annotation.JsonInclude")
         private val JSON_VALUE = JavaType.Basic("com.fasterxml.jackson.annotation.JsonValue")
         private val JSON_TYPE_INFO = JavaType.Basic("com.fasterxml.jackson.annotation.JsonTypeInfo")
         private val JSON_TYPE_NAME = JavaType.Basic("com.fasterxml.jackson.annotation.JsonTypeName")
