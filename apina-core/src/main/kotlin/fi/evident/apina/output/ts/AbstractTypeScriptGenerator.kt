@@ -15,6 +15,14 @@ import fi.evident.apina.output.common.RawCode
 import fi.evident.apina.utils.readResourceAsString
 import java.lang.String.format
 
+/**
+ * Whether a type reference is being rendered for a request (caller-supplied) or
+ * response (server-supplied) position. Only matters for a class reachable from an
+ * [ApiType.OptionalOnInput] property, where the two positions diverge; see
+ * [AbstractTypeScriptGenerator.classesNeedingInputVariant].
+ */
+private enum class Direction { INPUT, OUTPUT }
+
 internal abstract class AbstractTypeScriptGenerator(
     val api: ApiDefinition,
     val settings: TranslationSettings,
@@ -96,18 +104,78 @@ internal abstract class AbstractTypeScriptGenerator(
 
         for (classDefinition in api.structuralTypeDefinitions) {
             val typeParams = classDefinition.typeVariables.formatTypeParams()
-            classDefinitionWriter(classDefinition.type.name + typeParams) {
-                for (property in classDefinition.properties)
-                    if (settings.optionalTypeMode == OptionalTypeMode.UNDEFINED && property.type is ApiType.Nullable) {
-                        out.writeLine("${property.name}?: ${property.type.type.toTypeScript()};")
-                    } else {
-                        out.writeLine("${property.name}: ${property.type.toTypeScript()};")
-                    }
-            }
+            writeClassBody(classDefinitionWriter, classDefinition.type.name + typeParams, classDefinition, Direction.OUTPUT)
+
+            if (classDefinition.type in classesNeedingInputVariant)
+                writeClassBody(classDefinitionWriter, classDefinition.type.name + "_Input" + typeParams, classDefinition, Direction.INPUT)
         }
 
         for (definition in api.discriminatedUnionDefinitions)
             writeDiscriminatedUnion(definition)
+    }
+
+    private fun writeClassBody(
+        classDefinitionWriter: (String, () -> Unit) -> Unit,
+        name: String,
+        classDefinition: ClassDefinition,
+        direction: Direction
+    ) {
+        classDefinitionWriter(name) {
+            for (property in classDefinition.properties)
+                when {
+                    property.type is ApiType.OptionalOnInput && direction == Direction.INPUT ->
+                        out.writeLine("${property.name}?: ${property.type.type.toTypeScript(direction)};")
+
+                    property.type is ApiType.OptionalOnInput ->
+                        out.writeLine("${property.name}: ${property.type.type.toTypeScript(direction)};")
+
+                    settings.optionalTypeMode == OptionalTypeMode.UNDEFINED && property.type is ApiType.Nullable ->
+                        out.writeLine("${property.name}?: ${property.type.type.toTypeScript(direction)};")
+
+                    else ->
+                        out.writeLine("${property.name}: ${property.type.toTypeScript(direction)};")
+                }
+        }
+    }
+
+    /**
+     * Classes (including discriminated union members, and discriminated unions
+     * themselves) that need a second, `_Input`-suffixed TypeScript declaration: either
+     * because they directly have an [ApiType.OptionalOnInput] property, or because they
+     * reference (directly, through an array/dictionary, or through a type argument)
+     * another class that does. Everything else keeps exactly one declaration, used for
+     * both request and response positions, as before this distinction existed.
+     */
+    private val classesNeedingInputVariant: Set<ApiTypeName> by lazy {
+        val needsInput = mutableSetOf<ApiTypeName>()
+
+        fun referencesAffectedType(type: ApiType): Boolean = when (type) {
+            is ApiType.OptionalOnInput -> true
+            is ApiType.Nullable -> referencesAffectedType(type.type)
+            is ApiType.Array -> referencesAffectedType(type.elementType)
+            is ApiType.Dictionary -> referencesAffectedType(type.valueType)
+            is ApiType.Class -> type.name in needsInput || type.typeArguments.any { referencesAffectedType(it) }
+            is ApiType.Variable, is ApiType.BlackBox, is ApiType.Primitive -> false
+        }
+
+        var changed = true
+        while (changed) {
+            changed = false
+
+            for (classDefinition in api.structuralTypeDefinitions)
+                if (classDefinition.type !in needsInput && classDefinition.properties.any { referencesAffectedType(it.type) }) {
+                    needsInput += classDefinition.type
+                    changed = true
+                }
+
+            for (union in api.discriminatedUnionDefinitions)
+                if (union.type !in needsInput && union.members.any { it.classDefinition.type in needsInput }) {
+                    needsInput += union.type
+                    changed = true
+                }
+        }
+
+        needsInput
     }
 
     private fun writeEnum(enumDefinition: EnumDefinition) {
@@ -136,16 +204,32 @@ internal abstract class AbstractTypeScriptGenerator(
                 out.writeLine("${definition.discriminator}: '${member.discriminator}';")
             }
             out.writeLine()
+
+            if (member.classDefinition.type in classesNeedingInputVariant) {
+                out.writeBlock("export interface ${typeName}_Input$typeParams extends ${member.classDefinition.type.name}_Input$typeParams") {
+                    out.writeLine("${definition.discriminator}: '${member.discriminator}';")
+                }
+                out.writeLine()
+            }
         }
 
         // ...then the union itself
+        writeDiscriminatedUnionAlias(definition, Direction.OUTPUT)
+
+        if (definition.type in classesNeedingInputVariant)
+            writeDiscriminatedUnionAlias(definition, Direction.INPUT)
+    }
+
+    private fun writeDiscriminatedUnionAlias(definition: DiscriminatedUnionDefinition, direction: Direction) {
         val unionTypeParams = definition.typeVariables.formatTypeParams()
+        val nameSuffix = if (direction == Direction.INPUT) "_Input" else ""
         val members = definition.members.map { member ->
             val memberArgs = definition.memberTypeArgumentsInTermsOfUnion(member)
-            val memberTypeArgs = memberArgs.formatTypeParams { it.toTypeScript() }
-            discriminatedUnionMemberType(definition.type, member.classDefinition) + memberTypeArgs
+            val memberTypeArgs = memberArgs.formatTypeParams { it.toTypeScript(direction) }
+            val memberSuffix = if (direction == Direction.INPUT && member.classDefinition.type in classesNeedingInputVariant) "_Input" else ""
+            discriminatedUnionMemberType(definition.type, member.classDefinition) + memberSuffix + memberTypeArgs
         }
-        out.writeLine("export type ${definition.type.name}$unionTypeParams = ${members.joinToString(" | ")};")
+        out.writeLine("export type ${definition.type.name}$nameSuffix$unionTypeParams = ${members.joinToString(" | ")};")
         out.writeLine()
     }
 
@@ -284,7 +368,7 @@ internal abstract class AbstractTypeScriptGenerator(
 
     private fun writeEndpoint(endpoint: Endpoint) {
         val parameters = parameterListCode(endpoint.parameters)
-        val resultType = endpoint.responseBody?.let { qualifiedTypeName(it) } ?: "void"
+        val resultType = endpoint.responseBody?.let { qualifiedTypeName(it, Direction.OUTPUT) } ?: "void"
         val signature = "${endpoint.name}($parameters): ${resultFunctor.apply(resultType)}"
 
         out.write(signature).write(" ").writeBlock {
@@ -301,16 +385,16 @@ internal abstract class AbstractTypeScriptGenerator(
         }
     }
 
-    private fun qualifiedTypeName(type: ApiType): String = when {
+    private fun qualifiedTypeName(type: ApiType, direction: Direction): String = when {
         type is ApiType.Nullable -> when (settings.optionalTypeMode) {
-            OptionalTypeMode.UNDEFINED -> qualifiedTypeName(type.type) + " | undefined"
-            OptionalTypeMode.NULL -> qualifiedTypeName(type.type) + " | null"
+            OptionalTypeMode.UNDEFINED -> qualifiedTypeName(type.type, direction) + " | undefined"
+            OptionalTypeMode.NULL -> qualifiedTypeName(type.type, direction) + " | null"
         }
 
         type is ApiType.Primitive -> type.toTypeScript()
-        type is ApiType.Array -> arrayTypeScript(type.elementType, qualifiedTypeName(type.elementType))
-        settings.isImportedOrBrandedType(ApiTypeName(type.toTypeScript())) -> type.toTypeScript()
-        else -> type.toTypeScript()
+        type is ApiType.Array -> arrayTypeScript(type.elementType, qualifiedTypeName(type.elementType, direction))
+        settings.isImportedOrBrandedType(ApiTypeName(type.toTypeScript(direction))) -> type.toTypeScript(direction)
+        else -> type.toTypeScript(direction)
     }
 
     private fun discriminatedUnionMemberType(unionType: ApiTypeName, memberType: ClassDefinition): String =
@@ -328,13 +412,13 @@ internal abstract class AbstractTypeScriptGenerator(
 
         return parameters.withIndex().joinToString(", ") { (index, p) ->
             if (p.type is ApiType.Nullable) {
-                val type = qualifiedTypeName(p.type.type)
+                val type = qualifiedTypeName(p.type.type, Direction.INPUT)
                 if (index >= firstOptionalIndex)
                     "${p.name}?: $type | null"
                 else
                     "${p.name}: $type | null | undefined"
             } else {
-                "${p.name}: ${qualifiedTypeName(p.type)}"
+                "${p.name}: ${qualifiedTypeName(p.type, Direction.INPUT)}"
             }
         }
     }
@@ -361,6 +445,7 @@ internal abstract class AbstractTypeScriptGenerator(
         }
 
         is ApiType.Nullable -> typeDescriptor(type.type, ownTypeVariables, argNames)
+        is ApiType.OptionalOnInput -> typeDescriptor(type.type, ownTypeVariables, argNames)
         is ApiType.Primitive -> TypeDescriptor(type.toTypeScript())
     }
 
@@ -399,6 +484,32 @@ internal abstract class AbstractTypeScriptGenerator(
     }
 
     private fun ApiType.toTypeScript(): String = toTypeScript(settings.optionalTypeMode)
+
+    /**
+     * Renders a type reference for use in input (request) or output (response)
+     * position: a reference to a class in [classesNeedingInputVariant] is suffixed
+     * with `_Input` when [direction] is [Direction.INPUT], picking out its generated
+     * input-variant declaration; everything else (the common case) is rendered
+     * exactly as it always was, with no suffix in either direction.
+     */
+    private fun ApiType.toTypeScript(direction: Direction): String = when (this) {
+        is ApiType.Array -> arrayTypeScript(elementType, elementType.toTypeScript(direction))
+        is ApiType.BlackBox -> name.name
+        is ApiType.Class -> {
+            val suffix = if (direction == Direction.INPUT && name in classesNeedingInputVariant) "_Input" else ""
+            name.name + suffix + typeArguments.formatTypeParams { it.toTypeScript(direction) }
+        }
+
+        is ApiType.Variable -> name
+        is ApiType.Dictionary -> "Record<string, ${valueType.toTypeScript(direction)}>"
+        is ApiType.Nullable -> when (settings.optionalTypeMode) {
+            OptionalTypeMode.UNDEFINED -> type.toTypeScript(direction) + " | undefined"
+            OptionalTypeMode.NULL -> type.toTypeScript(direction) + " | null"
+        }
+
+        is ApiType.OptionalOnInput -> type.toTypeScript(direction)
+        is ApiType.Primitive -> toTypeScript()
+    }
 
     private class TypeDescriptor private constructor(
         private val name: String?,
@@ -450,6 +561,7 @@ internal fun ApiType.toTypeScript(optionalTypeMode: OptionalTypeMode): String = 
         OptionalTypeMode.NULL -> type.toTypeScript(optionalTypeMode) + " | null"
     }
 
+    is ApiType.OptionalOnInput -> type.toTypeScript(optionalTypeMode)
     is ApiType.Primitive -> toTypeScript()
 }
 

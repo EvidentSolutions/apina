@@ -53,7 +53,7 @@ class SwiftGenerator(val api: ApiDefinition, val settings: TranslationSettings) 
             for (classDefinition in api.classDefinitions) {
                 out.writeStruct(classDefinition.type.name, ": Codable") {
                     for (property in classDefinition.properties) {
-                        val nullable = property.type is ApiType.Nullable
+                        val nullable = property.type is ApiType.Nullable || property.type is ApiType.OptionalOnInput
                         val init = if (nullable) " = nil" else ""
                         out.writeLine("var ${property.name}: ${property.type.toSwift()}$init")
                     }
@@ -124,6 +124,7 @@ internal fun ApiType.toSwift(): String = when (this) {
     is ApiType.Variable -> name
     is ApiType.Dictionary -> "[String: ${valueType.toSwift()}]"
     is ApiType.Nullable -> type.toSwift() + "?"
+    is ApiType.OptionalOnInput -> type.toSwift() + "?" // Swift output has no Input/Output split; approximate as optional, as plain defaults already are.
     is ApiType.Primitive -> toSwift()
 }
 

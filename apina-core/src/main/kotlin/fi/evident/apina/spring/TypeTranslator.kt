@@ -29,7 +29,7 @@ internal class TypeTranslator(
 ) {
 
     private val jacksonTypeTranslator = JacksonTypeTranslator(this, classes, api)
-    private val kotlinSerializationTypeTranslator = KotlinSerializationTypeTranslator(this, classes, api)
+    private val kotlinSerializationTypeTranslator = KotlinSerializationTypeTranslator(this, classes, api, settings)
 
     /**
      * Maps translated simple names back to their original types.

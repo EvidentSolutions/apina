@@ -32,6 +32,9 @@ sealed interface ApiType {
         override fun nullable(): Nullable = this
     }
 
+    /** Marks a property that is optional when reading, but always present when writing. */
+    data class OptionalOnInput(val type: ApiType) : ApiType
+
     enum class Primitive : ApiType {
 
         ANY, STRING, BOOLEAN, INTEGER, FLOAT, VOID;

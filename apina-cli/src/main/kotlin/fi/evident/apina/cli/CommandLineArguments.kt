@@ -21,6 +21,7 @@ internal class CommandLineArguments {
     var optionalTypeMode = OptionalTypeMode.NULL
     var nestedClassNameMode = NestedClassNameMode.UNQUALIFIED
     var reexportImports = false
+    var assumeEncodeDefaults = false
 
     private fun parse(arg: String) {
         // This could be more general, but this is all we need for now.
@@ -98,6 +99,11 @@ internal class CommandLineArguments {
 
         if (arg == "--reexport-imports") {
             reexportImports = true
+            return
+        }
+
+        if (arg == "--assume-encode-defaults") {
+            assumeEncodeDefaults = true
             return
         }
 

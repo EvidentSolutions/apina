@@ -1,7 +1,7 @@
 [versions]
 kotlin = "2.5.0"
 kotlin-serialization = "1.7.3"
-asm = "9.9.1"
+asm = "9.11.1"
 logback = "1.2.9"
 slf4j = "1.7.32"
 junit = "5.7.2"
