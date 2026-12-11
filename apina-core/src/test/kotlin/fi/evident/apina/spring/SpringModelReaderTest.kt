@@ -176,6 +176,22 @@ class SpringModelReaderTest {
     }
 
     @Test
+    @Suppress("unused")
+    fun `Kotlin Unit wrapped in ResponseEntity is treated as void, not as a response body`() {
+
+        @RestController
+        class MyController {
+
+            @RequestMapping("/foo")
+            fun foo(): ResponseEntity<Unit> = error("dummy")
+        }
+
+        val group = readModel<MyController>().endpointGroups.single()
+
+        assertEquals(null, group.endpointByName("foo").responseBody)
+    }
+
+    @Test
     fun `star-projected ResponseEntity return type falls back to the JVM-level signature`() {
         @Suppress("unused")
         @RestController

@@ -80,11 +80,16 @@ class SpringModelReader private constructor(private val classes: JavaModel, priv
         // A star-projected wrapper argument (e.g. `ResponseEntity<*>`) has no KmType to recurse
         // into (KmTypeProjection.type is null only for that case) -- fall back to the JVM-level
         // signature instead, which always has a concrete (possibly wildcard) type argument.
-        return if (unwrappedKotlinType != null) {
-            val type = typeTranslator.translateKotlinType(unwrappedKotlinType, env)
-            if (unwrappedKotlinType.isNullable) type.nullable() else type
+        val type = if (unwrappedKotlinType != null) {
+            val translated = typeTranslator.translateKotlinType(unwrappedKotlinType, env)
+            if (unwrappedKotlinType.isNullable) translated.nullable() else translated
         } else
             typeTranslator.translateType(unwrapReturnType(method.returnType), method, env)
+
+        // A wrapper around Kotlin's Unit (e.g. `ResponseEntity<Unit>`) translates to this same
+        // VOID primitive, since Unit is otherwise indistinguishable from other empty classes --
+        // treat it like the direct-void case above: there is no response body to describe.
+        return type.takeUnless { it == ApiType.Primitive.VOID }
     }
 
     /**

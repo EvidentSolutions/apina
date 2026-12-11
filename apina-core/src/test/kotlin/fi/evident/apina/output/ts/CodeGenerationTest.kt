@@ -7,10 +7,13 @@ import fi.evident.apina.spring.SpringModelReader
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import org.junit.jupiter.api.Test
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import kotlin.test.assertContains
+import kotlin.test.assertFalse
 
 class CodeGenerationTest {
 
@@ -33,6 +36,9 @@ class CodeGenerationTest {
 
         @GetMapping("/optional-employee")
         fun findOptionalEmployee(): Employee? = error("dummy")
+
+        @DeleteMapping("/employee")
+        fun deleteEmployee(): ResponseEntity<Unit> = error("dummy")
     }
 
     private val output = generate()
@@ -49,6 +55,19 @@ class CodeGenerationTest {
         assertContains(output, """
             findOptionalEmployee(): Promise<Employee | null>
         """.trimIndent())
+    }
+
+    @Test
+    fun `void endpoint does not emit a responseType`() {
+        assertContains(output, """
+            deleteEmployee(): Promise<void>
+        """.trimIndent())
+
+        val methodBody = output.substringAfter("deleteEmployee(")
+            .substringAfter("return this.context.request(")
+            .substringBefore(");")
+
+        assertFalse(methodBody.contains("responseType"), "generated void endpoint should not declare a responseType: $methodBody")
     }
 
     @Test
@@ -84,7 +103,9 @@ class CodeGenerationTest {
             loadClassesFromInheritanceTree<Employee>()
             loadClassesFromInheritanceTree<Department>()
             loadClassesFromInheritanceTree<GetMapping>()
+            loadClassesFromInheritanceTree<DeleteMapping>()
             loadClassesFromInheritanceTree<RequestParam>()
+            loadClassesFromInheritanceTree<ResponseEntity<*>>()
         })
 
         val api = SpringModelReader.readApiDefinition(model, settings)
