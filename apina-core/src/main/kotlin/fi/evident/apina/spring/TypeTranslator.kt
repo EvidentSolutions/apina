@@ -12,11 +12,13 @@ import fi.evident.apina.model.settings.BrandedPrimitiveType
 import fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED
 import fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED_DISCRIMINATED_UNIONS
 import fi.evident.apina.model.settings.NestedClassNameMode.UNQUALIFIED
+import fi.evident.apina.model.settings.SerializationFramework
 import fi.evident.apina.model.settings.TranslationSettings
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import fi.evident.apina.spring.ApinaAnnotations.APINA_BLACK_BOX
 import fi.evident.apina.spring.ApinaAnnotations.APINA_BRANDED_PRIMITIVE
+import fi.evident.apina.spring.ApinaAnnotations.APINA_IGNORE_ENFORCED_FRAMEWORK
 import fi.evident.apina.spring.ApinaAnnotations.APINA_IMPORT_FROM
 import fi.evident.apina.spring.ApinaAnnotations.APINA_NAME
 import kotlin.metadata.KmClassifier
@@ -157,12 +159,28 @@ internal class TypeTranslator(
             inlineType != null ->
                 translateInlineClass(typeName, inlineType, env)
 
-            kotlinSerializationTypeTranslator.supports(javaClass) ->
+            kotlinSerializationTypeTranslator.supports(javaClass) -> {
+                checkEnforcedSerializationFramework(javaClass, SerializationFramework.KOTLINX_SERIALIZATION)
                 kotlinSerializationTypeTranslator.translateClass(javaClass, typeName)
+            }
 
-            else ->
+            else -> {
+                checkEnforcedSerializationFramework(javaClass, SerializationFramework.JACKSON)
                 jacksonTypeTranslator.translateClass(javaClass, typeName)
+            }
         }
+    }
+
+    /**
+     * Enums are exempt from enforcement: kotlinx.serialization doesn't require
+     * `@Serializable` on an enum to serialize it correctly, so an unannotated enum resolves
+     * to [JacksonTypeTranslator] here even in an otherwise kotlinx.serialization-only
+     * codebase, but both translators handle enums identically, so there's nothing to catch.
+     */
+    private fun checkEnforcedSerializationFramework(javaClass: JavaClass, actual: SerializationFramework) {
+        val enforced = settings.enforcedSerializationFramework
+        if (enforced != null && enforced != actual && !javaClass.isEnum && !javaClass.hasAnnotation(APINA_IGNORE_ENFORCED_FRAMEWORK))
+            throw SerializationFrameworkMismatchException(javaClass.name, actual, enforced)
     }
 
     private fun translateInlineClass(type: ApiTypeName, inlineType: KmType, env: TypeEnvironment): ApiType {

@@ -27,6 +27,7 @@ class TranslationSettings {
     var removedUrlPrefix = ""
     var reexportImports = false
     var assumeEncodeDefaults = false
+    var enforcedSerializationFramework: SerializationFramework? = null
 
     fun isBlackBoxClass(name: String) = name in blackBoxClasses
 

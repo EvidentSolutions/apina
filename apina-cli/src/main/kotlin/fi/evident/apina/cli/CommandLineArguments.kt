@@ -5,6 +5,7 @@ import fi.evident.apina.model.settings.BrandedPrimitiveType
 import fi.evident.apina.model.settings.NestedClassNameMode
 import fi.evident.apina.model.settings.OptionalTypeMode
 import fi.evident.apina.model.settings.Platform
+import fi.evident.apina.model.settings.SerializationFramework
 import fi.evident.apina.model.settings.TypeWriteMode
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
@@ -23,6 +24,7 @@ internal class CommandLineArguments {
     var nestedClassNameMode = NestedClassNameMode.UNQUALIFIED
     var reexportImports = false
     var assumeEncodeDefaults = false
+    var enforcedSerializationFramework: SerializationFramework? = null
 
     private fun parse(arg: String) {
         // This could be more general, but this is all we need for now.
@@ -105,6 +107,12 @@ internal class CommandLineArguments {
 
         if (arg == "--assume-encode-defaults") {
             assumeEncodeDefaults = true
+            return
+        }
+
+        val enforcedSerializationFramework = parseOptionalWithValue("enforced-serialization-framework", arg)
+        if (enforcedSerializationFramework != null) {
+            this.enforcedSerializationFramework = SerializationFramework.valueOf(enforcedSerializationFramework.uppercase())
             return
         }
 

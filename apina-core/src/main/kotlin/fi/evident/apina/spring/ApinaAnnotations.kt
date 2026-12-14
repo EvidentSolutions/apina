@@ -3,6 +3,7 @@ package fi.evident.apina.spring
 import fi.evident.apina.annotation.ApinaBlackBox
 import fi.evident.apina.annotation.ApinaBrandedPrimitive
 import fi.evident.apina.annotation.ApinaIgnore
+import fi.evident.apina.annotation.ApinaIgnoreEnforcedFramework
 import fi.evident.apina.annotation.ApinaImportFrom
 import fi.evident.apina.annotation.ApinaName
 import fi.evident.apina.annotation.ApinaUrlOnly
@@ -22,4 +23,5 @@ object ApinaAnnotations {
     val APINA_NAME = JavaType.basic<ApinaName>()
     val APINA_IMPORT_FROM = JavaType.basic<ApinaImportFrom>()
     val APINA_BRANDED_PRIMITIVE = JavaType.basic<ApinaBrandedPrimitive>()
+    val APINA_IGNORE_ENFORCED_FRAMEWORK = JavaType.basic<ApinaIgnoreEnforcedFramework>()
 }

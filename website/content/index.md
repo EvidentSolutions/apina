@@ -511,6 +511,17 @@ working exactly as before, and you can mix both freely.
   class UserId(val value: String)
   ```
 
+- **`@ApinaIgnoreEnforcedFramework`** &mdash; if you've set `enforcedSerializationFramework`
+  to require that every class use a particular serialization framework project-wide (handy
+  for catching e.g. a Kotlin class that forgot its `@Serializable` annotation, and silently
+  fell back to Jackson instead), this exempts one class from that check, for cases where it
+  legitimately needs to use a different framework than the rest of the project:
+
+  ```kotlin
+  @ApinaIgnoreEnforcedFramework
+  class LegacyDto(val value: String)
+  ```
+
 ## Customizing HTTP requests
 
 ### Override request handling
