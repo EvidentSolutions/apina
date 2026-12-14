@@ -1,5 +1,4 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
-import java.net.URI
 
 plugins {
     java
@@ -16,11 +15,13 @@ dependencies {
     shadow(kotlin("stdlib"))
     shadow(libs.slf4j)
     shadow(libs.kotlin.metadata)
+    shadow(project(":apina-annotations"))
     implementation(libs.asm)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.kotlin.metadata)
     testImplementation(libs.jackson.annotations)
+    testImplementation(project(":apina-annotations"))
     testImplementation(libs.spring.web)
     testImplementation(libs.spring.data.commons)
     testImplementation(libs.hamcrest)

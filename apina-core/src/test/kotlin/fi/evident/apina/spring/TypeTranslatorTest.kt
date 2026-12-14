@@ -8,6 +8,11 @@ import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
 import com.fasterxml.jackson.annotation.JsonTypeName
 import com.fasterxml.jackson.annotation.JsonUnwrapped
+import fi.evident.apina.annotation.ApinaBlackBox
+import fi.evident.apina.annotation.ApinaBrandedPrimitive
+import fi.evident.apina.annotation.ApinaImportFrom
+import fi.evident.apina.annotation.ApinaName
+import fi.evident.apina.annotation.ApinaPrimitiveType
 import fi.evident.apina.java.model.JavaClass
 import fi.evident.apina.java.model.JavaModel
 import fi.evident.apina.java.model.type.JavaType
@@ -117,6 +122,55 @@ class TypeTranslatorTest {
             ApiType.BlackBox(ApiTypeName("Baz")),
             translateType(JavaType.Basic("foo.bar.Baz"))
         )
+    }
+
+    @Test
+    fun `translate black-box type annotated with @ApinaBlackBox`() {
+        @ApinaBlackBox
+        @Suppress("unused")
+        class Foo
+
+        loader.loadClassesFromInheritanceTree<Foo>()
+
+        assertEquals(ApiType.BlackBox(ApiTypeName("Foo")), translateType<Foo>())
+    }
+
+    @Test
+    fun `override translated class name with @ApinaName`() {
+        @ApinaName("MyOverriddenFoo")
+        @Suppress("unused")
+        class Foo(val foo: String)
+
+        assertEquals("MyOverriddenFoo", translateClass<Foo>().type.name)
+    }
+
+    @Test
+    fun `@ApinaImportFrom marks a type as imported instead of generating it`() {
+        @ApinaImportFrom("my-module")
+        @Suppress("unused")
+        class Foo
+
+        loader.loadClassesFromInheritanceTree<Foo>()
+
+        assertEquals(ApiType.BlackBox(ApiTypeName("Foo")), translateType<Foo>())
+        assertEquals(
+            setOf(ApiTypeName("Foo")),
+            settings.imports.single { it.moduleName == "my-module" }.types
+        )
+    }
+
+    @Test
+    fun `@ApinaBrandedPrimitive registers a branded type with an explicit implementation type`() {
+        @ApinaBrandedPrimitive(ApinaPrimitiveType.STRING)
+        @Suppress("unused")
+        class UserId(val value: String)
+
+        loader.loadClassesFromInheritanceTree<UserId>()
+
+        assertEquals(ApiType.BlackBox(ApiTypeName("UserId")), translateType<UserId>())
+
+        val branded = settings.brandedPrimitiveTypes.single { it.brandedType == ApiTypeName("UserId") }
+        assertEquals(ApiType.Primitive.STRING, branded.implementationType)
     }
 
     @Test

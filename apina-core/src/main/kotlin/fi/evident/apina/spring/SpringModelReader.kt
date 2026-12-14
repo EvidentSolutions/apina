@@ -13,6 +13,8 @@ import fi.evident.apina.model.parameters.EndpointRequestBodyParameter
 import fi.evident.apina.model.parameters.EndpointRequestParamParameter
 import fi.evident.apina.model.settings.TranslationSettings
 import fi.evident.apina.model.type.ApiType
+import fi.evident.apina.spring.ApinaAnnotations.APINA_IGNORE
+import fi.evident.apina.spring.ApinaAnnotations.APINA_URL_ONLY
 import fi.evident.apina.spring.SpringTypes.CALLABLE
 import fi.evident.apina.spring.SpringTypes.HTTP_ENTITY
 import fi.evident.apina.spring.SpringTypes.MONO
@@ -38,7 +40,8 @@ class SpringModelReader private constructor(private val classes: JavaModel, priv
 
     private fun createEndpointsForControllers() {
         for (controllerMetadata in classes.findClassesWithAnnotation(settings::isProcessableController, REST_CONTROLLER))
-            api.addEndpointGroups(createEndpointGroupForController(controllerMetadata))
+            if (!controllerMetadata.hasAnnotation(APINA_IGNORE))
+                api.addEndpointGroups(createEndpointGroupForController(controllerMetadata))
     }
 
     private fun createEndpointGroupForController(javaClass: JavaClass): EndpointGroup {
@@ -48,7 +51,7 @@ class SpringModelReader private constructor(private val classes: JavaModel, priv
 
         for (cl in classes.classesUpwardsFrom(boundClass))
             for (m in cl.javaClass.publicMethods)
-                if (!m.isStatic && annotationResolver.hasAnnotation(m, REQUEST_MAPPING))
+                if (!m.isStatic && annotationResolver.hasAnnotation(m, REQUEST_MAPPING) && !m.hasAnnotation(APINA_IGNORE))
                     endpointGroup.addEndpoint(createEndpointForMethod(m, javaClass, cl))
 
         return endpointGroup
@@ -59,7 +62,7 @@ class SpringModelReader private constructor(private val classes: JavaModel, priv
             name = method.name,
             uriTemplate = resolveUriTemplate(method, owningClass),
             responseBody = resolveResponseBody(method, boundClass.environment),
-            generateUrlMethod = settings.isUrlEndpoint(owningClass.name, method.name)
+            generateUrlMethod = settings.isUrlEndpoint(owningClass.name, method.name) || method.hasAnnotation(APINA_URL_ONLY)
         )
 
         resolveRequestMethod(method)?.let { endpoint.method = it }

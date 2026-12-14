@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.vanniktech.publish) apply false
 }
 
 configure(allprojects) {
@@ -38,6 +39,7 @@ tasks.register("publish") {
     description = "Publishes all artifacts"
 
     dependsOn(tasks.getByPath(":apina-gradle:publishPlugins"))
+    dependsOn(tasks.getByPath(":apina-annotations:publish"))
     dependsOn(tasks.getByPath(":apina-core:publish"))
     dependsOn(tasks.getByPath(":apina-cli:publish"))
 }
