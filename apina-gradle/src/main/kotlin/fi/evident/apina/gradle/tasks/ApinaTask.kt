@@ -73,6 +73,10 @@ abstract class ApinaTask : DefaultTask() {
     @get:Input
     abstract val assumeEncodeDefaults: Property<Boolean>
 
+    @get:Optional
+    @get:Input
+    abstract val enforcedSerializationFramework: Property<SerializationFramework>
+
     init {
         description = "Generates TypeScript client code from Spring controllers and Jackson classes"
         group = BasePlugin.BUILD_GROUP
@@ -110,6 +114,7 @@ abstract class ApinaTask : DefaultTask() {
             processor.settings.optionalTypeMode = optionalTypeMode.get()
             processor.settings.reexportImports = reexportImports.get()
             processor.settings.assumeEncodeDefaults = assumeEncodeDefaults.get()
+            processor.settings.enforcedSerializationFramework = enforcedSerializationFramework.orNull
 
             endpoints.get().forEach { processor.settings.addControllerPattern(it) }
             endpointUrlMethods.get().forEach { processor.settings.addEndpointUrlMethodPattern(it) }

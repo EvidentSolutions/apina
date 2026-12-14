@@ -33,6 +33,7 @@ object Apina {
             processor.settings.nestedClassNameMode = arguments.nestedClassNameMode
             processor.settings.reexportImports = arguments.reexportImports
             processor.settings.assumeEncodeDefaults = arguments.assumeEncodeDefaults
+            processor.settings.enforcedSerializationFramework = arguments.enforcedSerializationFramework
 
             for (blackBoxPattern in arguments.blackBoxPatterns)
                 processor.settings.blackBoxClasses.addPattern(blackBoxPattern)

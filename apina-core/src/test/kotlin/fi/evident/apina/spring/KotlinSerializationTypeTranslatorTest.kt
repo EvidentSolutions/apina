@@ -3,6 +3,7 @@
 
 package fi.evident.apina.spring
 
+import fi.evident.apina.annotation.ApinaIgnoreEnforcedFramework
 import fi.evident.apina.java.model.JavaModel
 import fi.evident.apina.java.model.type.JavaType
 import fi.evident.apina.java.model.type.TypeEnvironment
@@ -12,7 +13,9 @@ import fi.evident.apina.model.ClassDefinition
 import fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED
 import fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED_DISCRIMINATED_UNIONS
 import fi.evident.apina.model.settings.NestedClassNameMode.UNQUALIFIED
+import fi.evident.apina.model.settings.SerializationFramework
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 import fi.evident.apina.model.settings.TranslationSettings
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
@@ -111,6 +114,91 @@ class KotlinSerializationTypeTranslatorTest {
             "plainDefault" to ApiType.OptionalOnInput(ApiType.Primitive.INTEGER),
             "neverEncodedDefault" to ApiType.Primitive.INTEGER.nullable(),
         )
+    }
+
+    @Test
+    fun `enforcing kotlinx-serialization throws when a Kotlin class without @Serializable falls back to Jackson`() {
+        @Suppress("unused")
+        class ForgotSerializable(val value: String)
+
+        val localApi = ApiDefinition()
+        val localSettings = TranslationSettings().apply { enforcedSerializationFramework = SerializationFramework.KOTLINX_SERIALIZATION }
+        val localTranslator = TypeTranslator(localSettings, model, localApi)
+
+        loader.loadClassesFromInheritanceTree<ForgotSerializable>()
+
+        assertFailsWith<SerializationFrameworkMismatchException> {
+            localTranslator.translateType(JavaType.basic<ForgotSerializable>(), MockAnnotatedElement(), TypeEnvironment.empty())
+        }
+    }
+
+    @Test
+    fun `enforcing Jackson throws when a class uses @Serializable`() {
+        @Suppress("unused")
+        @Serializable
+        class AccidentallySerializable(val value: String)
+
+        val localApi = ApiDefinition()
+        val localSettings = TranslationSettings().apply { enforcedSerializationFramework = SerializationFramework.JACKSON }
+        val localTranslator = TypeTranslator(localSettings, model, localApi)
+
+        loader.loadClassesFromInheritanceTree<AccidentallySerializable>()
+
+        assertFailsWith<SerializationFrameworkMismatchException> {
+            localTranslator.translateType(JavaType.basic<AccidentallySerializable>(), MockAnnotatedElement(), TypeEnvironment.empty())
+        }
+    }
+
+    @Test
+    fun `no framework is enforced by default, so mismatched classes don't throw`() {
+        @Suppress("unused")
+        class ForgotSerializable(val value: String)
+
+        loader.loadClassesFromInheritanceTree<ForgotSerializable>()
+
+        // does not throw, since no framework is enforced
+        translator.translateType(JavaType.basic<ForgotSerializable>(), MockAnnotatedElement(), TypeEnvironment.empty())
+    }
+
+    @Test
+    fun `@ApinaIgnoreEnforcedFramework exempts a class from the enforced-framework check`() {
+        @Suppress("unused")
+        @ApinaIgnoreEnforcedFramework
+        class IntentionallyJackson(val value: String)
+
+        val localApi = ApiDefinition()
+        val localSettings = TranslationSettings().apply { enforcedSerializationFramework = SerializationFramework.KOTLINX_SERIALIZATION }
+        val localTranslator = TypeTranslator(localSettings, model, localApi)
+
+        loader.loadClassesFromInheritanceTree<IntentionallyJackson>()
+
+        // does not throw, since the class opts out via @ApinaIgnoreEnforcedFramework
+        localTranslator.translateType(JavaType.basic<IntentionallyJackson>(), MockAnnotatedElement(), TypeEnvironment.empty())
+    }
+
+    @Test
+    fun `enforcing kotlinx-serialization does not throw for an enum without @Serializable`() {
+        val localApi = ApiDefinition()
+        val localSettings = TranslationSettings().apply { enforcedSerializationFramework = SerializationFramework.KOTLINX_SERIALIZATION }
+        val localTranslator = TypeTranslator(localSettings, model, localApi)
+
+        loader.loadClassesFromInheritanceTree<UnannotatedEnum>()
+
+        // does not throw: kotlinx.serialization doesn't need @Serializable on enums, and both
+        // translators handle enums identically, so there's nothing to enforce here
+        localTranslator.translateType(JavaType.basic<UnannotatedEnum>(), MockAnnotatedElement(), TypeEnvironment.empty())
+    }
+
+    @Test
+    fun `enforcing Jackson does not throw for an enum annotated with @Serializable`() {
+        val localApi = ApiDefinition()
+        val localSettings = TranslationSettings().apply { enforcedSerializationFramework = SerializationFramework.JACKSON }
+        val localTranslator = TypeTranslator(localSettings, model, localApi)
+
+        loader.loadClassesFromInheritanceTree<AnnotatedEnum>()
+
+        // does not throw, for the same reason: enums are exempt from enforcement either way
+        localTranslator.translateType(JavaType.basic<AnnotatedEnum>(), MockAnnotatedElement(), TypeEnvironment.empty())
     }
 
     @Test
@@ -595,3 +683,8 @@ sealed class Either<out L, out R> {
     @Serializable
     data class Right<out R>(val value: R) : Either<Nothing, R>()
 }
+
+enum class UnannotatedEnum { A, B }
+
+@Serializable
+enum class AnnotatedEnum { A, B }
