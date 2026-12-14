@@ -25,6 +25,7 @@ junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", vers
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 shadow = "com.gradleup.shadow:9.6.1"
 pluginPublish = "com.gradle.plugin-publish:1.2.0"
 vanniktech-publish = { id = "com.vanniktech.maven.publish", version = "0.34.0" }
