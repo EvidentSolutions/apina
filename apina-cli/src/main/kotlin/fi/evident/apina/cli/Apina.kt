@@ -1,8 +1,8 @@
 package fi.evident.apina.cli
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.ApinaProcessor
 import fi.evident.apina.java.reader.Classpath
-import fi.evident.apina.spring.EndpointParameterNameNotDefinedException
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.io.IOException
@@ -15,14 +15,14 @@ object Apina {
     private val log = LoggerFactory.getLogger(Apina::class.java)
 
     @JvmStatic fun main(args: Array<String>) {
-        val arguments = CommandLineArguments.parse(args)
-
-        if (arguments.files.size != 1 && arguments.files.size != 2) {
-            System.err.printf("usage: apina INPUT1%sINPUT2%s... [OUTPUT]\n", File.pathSeparator, File.pathSeparator)
-            exitProcess(1)
-        }
-
         try {
+            val arguments = CommandLineArguments.parse(args)
+
+            if (arguments.files.size != 1 && arguments.files.size != 2) {
+                System.err.printf("usage: apina INPUT1%sINPUT2%s... [OUTPUT]\n", File.pathSeparator, File.pathSeparator)
+                exitProcess(1)
+            }
+
             val classpath = Classpath.parse(arguments.files[0])
 
             val processor = ApinaProcessor(classpath)
@@ -64,7 +64,7 @@ object Apina {
             e.printStackTrace()
             exitProcess(1)
 
-        } catch (e: EndpointParameterNameNotDefinedException) {
+        } catch (e: ApinaException) {
             System.err.println(e.message)
             exitProcess(2)
         }

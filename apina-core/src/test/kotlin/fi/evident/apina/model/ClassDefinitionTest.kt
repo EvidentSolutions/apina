@@ -1,5 +1,6 @@
 package fi.evident.apina.model
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import org.junit.jupiter.api.Test
@@ -15,7 +16,7 @@ class ClassDefinitionTest {
     fun `duplicate properties are disallowed`() {
 
         classDefinition.addProperty(arbitraryProperty("foo"))
-        assertThrows<IllegalArgumentException> {
+        assertThrows<ApinaException> {
             classDefinition.addProperty(arbitraryProperty("foo"))
         }
     }

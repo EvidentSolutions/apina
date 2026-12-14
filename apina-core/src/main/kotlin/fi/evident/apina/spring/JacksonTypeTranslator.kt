@@ -1,5 +1,6 @@
 package fi.evident.apina.spring
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.java.model.*
 import fi.evident.apina.java.model.type.BoundClass
 import fi.evident.apina.java.model.type.JavaType
@@ -58,9 +59,12 @@ internal class JacksonTypeTranslator(
         val include = typeInfo.getAttribute<EnumValue>("include")?.constant ?: "PROPERTY"
         val property = typeInfo.getAttribute("property") ?: ""
 
-        check(use == "NAME") { "Only 'use=NAME' is supported for @JsonTypeInfo (in ${javaClass.name})" }
-        check(include == "PROPERTY") { "Only 'include=PROPERTY' is supported for @JsonTypeInfo (in ${javaClass.name})" }
-        check(property.isNotEmpty()) { "No 'property' defined for @JsonTypeInfo (in ${javaClass.name})" }
+        if (use != "NAME")
+            throw ApinaException("Only 'use=NAME' is supported for @JsonTypeInfo (in ${javaClass.name})")
+        if (include != "PROPERTY")
+            throw ApinaException("Only 'include=PROPERTY' is supported for @JsonTypeInfo (in ${javaClass.name})")
+        if (property.isEmpty())
+            throw ApinaException("No 'property' defined for @JsonTypeInfo (in ${javaClass.name})")
 
         val union = DiscriminatedUnionDefinition(
             typeTranslator.classNameForType(JavaType.Basic(javaClass.name)),
@@ -88,8 +92,8 @@ internal class JacksonTypeTranslator(
                 val annotation = subType as JavaAnnotation
                 val value = annotation.getRequiredAttribute<JavaType>("value")
                 val name = annotation.getAttribute<String>("name")
-                    ?: error("no name defined subclass $value (in ${javaClass.type})")
-                val cl = classes.findClass(value.toBasicType()) ?: error("could not find class $value")
+                    ?: throw ApinaException("no name defined subclass $value (in ${javaClass.type})")
+                val cl = classes.findClass(value.toBasicType()) ?: throw ApinaException("could not find class $value")
                 name to cl
             }
         } else {
@@ -100,7 +104,7 @@ internal class JacksonTypeTranslator(
             // we can just scan the classes in the same package as the original class.
             return classes.findDirectSubclassesInSamePackage(javaClass).map { cl ->
                 val typeName = cl.findAnnotation(JSON_TYPE_NAME)
-                    ?: error("No @JsonTypeName annotation found for ${cl.name}. Either specify @JsonTypeName or use @JsonSubTypes at ${javaClass.name}")
+                    ?: throw ApinaException("No @JsonTypeName annotation found for ${cl.name}. Either specify @JsonTypeName or use @JsonSubTypes at ${javaClass.name}")
                 val name = typeName.getRequiredAttribute<String>("value")
                 name to cl
             }

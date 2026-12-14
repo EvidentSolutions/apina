@@ -1,5 +1,6 @@
 package fi.evident.apina.model
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import java.util.*
@@ -16,7 +17,8 @@ class DiscriminatedUnionDefinition(
         get() = _members
 
     fun addType(discriminator: String, type: ClassDefinition, typeArguments: List<ApiType> = emptyList()) {
-        check(_members.none { it.discriminator == discriminator }) { "Tried to add duplicated case '$discriminator' to discriminated union '$type" }
+        if (_members.any { it.discriminator == discriminator })
+            throw ApinaException("Tried to add duplicated case '$discriminator' to discriminated union '${this.type}'")
         _members.add(Member(discriminator, type, typeArguments))
     }
 

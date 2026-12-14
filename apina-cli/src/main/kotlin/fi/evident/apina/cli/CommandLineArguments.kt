@@ -1,5 +1,6 @@
 package fi.evident.apina.cli
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.model.settings.BrandedPrimitiveType
 import fi.evident.apina.model.settings.NestedClassNameMode
 import fi.evident.apina.model.settings.OptionalTypeMode
@@ -72,7 +73,7 @@ internal class CommandLineArguments {
         if (anImport != null) {
             val colonIndex = anImport.indexOf(':')
             if (colonIndex == -1)
-                throw IllegalArgumentException("invalid import: $anImport")
+                throw ApinaException("invalid import: $anImport")
 
             val types = anImport.substring(0, colonIndex).split(",".toRegex()).toTypedArray()
             val module = anImport.substring(colonIndex + 1)
@@ -87,7 +88,7 @@ internal class CommandLineArguments {
             for (definition in definitions) {
                 val values = definition.split(":", limit = 2)
                 if (values.size != 2)
-                    throw IllegalArgumentException("invalid branded primitive type: $definition")
+                    throw ApinaException("invalid branded primitive type: $definition")
 
                 brandedPrimitiveTypes += BrandedPrimitiveType(
                     brandedType = ApiTypeName(values[0]),
@@ -108,7 +109,7 @@ internal class CommandLineArguments {
         }
 
         if (arg.startsWith("--"))
-            throw IllegalArgumentException("unknown argument $arg")
+            throw ApinaException("unknown argument $arg")
 
         files.add(arg)
     }

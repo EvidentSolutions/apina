@@ -1,5 +1,6 @@
 package fi.evident.apina.model
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import java.util.*
@@ -37,7 +38,8 @@ class ApiDefinition {
 
     fun addTypeAlias(alias: ApiTypeName, target: ApiType) {
         val old = _typeAliases.put(alias, target)
-        check(old == null || old == target) { "conflicting type aliases for $alias: $target vs $old"}
+        if (old != null && old != target)
+            throw ApinaException("conflicting type aliases for $alias: $target vs $old")
     }
 
     fun containsType(typeName: ApiTypeName) =

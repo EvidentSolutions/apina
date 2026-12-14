@@ -1,5 +1,6 @@
 package fi.evident.apina.model.settings
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.model.type.ApiTypeName
 import fi.evident.apina.spring.NameTranslator
 import fi.evident.apina.utils.PatternSet
@@ -35,7 +36,7 @@ class TranslationSettings {
         for (type in types) {
             val typeName = ApiTypeName(type)
             if (!importedTypes.add(typeName))
-                throw IllegalArgumentException("type $typeName is already imported")
+                throw ApinaException("type $typeName is already imported")
 
             importDefinition.addType(typeName)
         }
