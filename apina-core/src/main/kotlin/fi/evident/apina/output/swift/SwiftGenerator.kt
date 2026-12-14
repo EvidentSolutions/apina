@@ -1,5 +1,6 @@
 package fi.evident.apina.output.swift
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.model.ApiDefinition
 import fi.evident.apina.model.DiscriminatedUnionDefinition
 import fi.evident.apina.model.settings.TranslationSettings
@@ -21,7 +22,8 @@ class SwiftGenerator(val api: ApiDefinition, val settings: TranslationSettings) 
     }
 
     private fun writeTypes() {
-        check(settings.imports.isEmpty()) { "Imports are not yet supported for Swift" }
+        if (settings.imports.isNotEmpty())
+            throw ApinaException("Imports are not yet supported for Swift")
 
         // TODO: these are not branded, but it's better than nothing
         if (settings.brandedPrimitiveTypes.isNotEmpty()) {

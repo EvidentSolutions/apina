@@ -2,6 +2,7 @@
 
 package fi.evident.apina.gradle.tasks
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.ApinaProcessor
 import fi.evident.apina.java.reader.Classpath
 import fi.evident.apina.model.settings.*
@@ -9,6 +10,7 @@ import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
 import fi.evident.apina.spring.EndpointParameterNameNotDefinedException
 import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.plugins.BasePlugin
@@ -132,8 +134,12 @@ abstract class ApinaTask : DefaultTask() {
             target.get().asFile.writeText(output)
 
         } catch (e: EndpointParameterNameNotDefinedException) {
-            logger.error("{}\nConsider adding 'compileJava { options.compilerArgs = ['-parameters'] }' to your build file.", e.message)
-            throw e
+            throw GradleException(
+                "${e.message}\nConsider adding 'compileJava { options.compilerArgs = ['-parameters'] }' to your build file.",
+                e
+            )
+        } catch (e: ApinaException) {
+            throw GradleException(e.message ?: "Apina failed", e)
         }
     }
 

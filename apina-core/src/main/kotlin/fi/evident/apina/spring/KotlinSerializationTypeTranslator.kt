@@ -1,5 +1,6 @@
 package fi.evident.apina.spring
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.java.model.EnumValue
 import fi.evident.apina.java.model.JavaClass
 import fi.evident.apina.java.model.JavaModel
@@ -158,7 +159,7 @@ internal class KotlinSerializationTypeTranslator(
             classDefinition.addProperty(PropertyDefinition(propertyName, type))
 
         } catch (e: Exception) {
-            throw TypeTranslationException("Failed to translate property '${property.name}' of ${javaClass.name}", e)
+            throw TypeTranslationException("Failed to translate property '${property.name}' of ${javaClass.name}: ${e.message}", e)
         }
     }
 
@@ -172,4 +173,4 @@ internal class KotlinSerializationTypeTranslator(
     }
 }
 
-class TypeTranslationException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+class TypeTranslationException(message: String, cause: Throwable? = null) : ApinaException(message, cause)

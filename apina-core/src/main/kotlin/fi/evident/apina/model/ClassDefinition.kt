@@ -1,5 +1,6 @@
 package fi.evident.apina.model
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.model.type.ApiTypeName
 import java.util.*
 
@@ -13,7 +14,7 @@ class ClassDefinition(val type: ApiTypeName, val typeVariables: List<String> = e
     fun addProperty(property: PropertyDefinition) {
         val old = _properties.putIfAbsent(property.name, property)
         if (old != null)
-            throw IllegalArgumentException("duplicate property: ${property.name}")
+            throw ApinaException("duplicate property '${property.name}' in class $type")
     }
 
     fun hasProperty(name: String) = name in _properties

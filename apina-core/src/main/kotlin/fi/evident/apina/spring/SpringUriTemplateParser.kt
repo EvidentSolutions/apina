@@ -1,5 +1,6 @@
 package fi.evident.apina.spring
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.model.URITemplate
 
 /**
@@ -27,13 +28,15 @@ private class SpringUriTemplateParser(private val template: String) {
     }
 
     private fun readChar(): Char {
-        check(hasMore()) { "unexpected end of input" }
+        if (!hasMore())
+            throw ApinaException("unexpected end of input for template '$template'")
 
         return template[pos++]
     }
 
     private fun readVariable() {
-        check(readChar() == '{') { "expected '{'" }
+        if (readChar() != '{')
+            throw ApinaException("expected '{' in template '$template'")
 
         var braceLevel = 0
         val start = pos
@@ -54,7 +57,7 @@ private class SpringUriTemplateParser(private val template: String) {
             }
         }
 
-        error("unexpected end of input for template '$template'")
+        throw ApinaException("unexpected end of input for template '$template'")
     }
 
     private fun readPlainText() {

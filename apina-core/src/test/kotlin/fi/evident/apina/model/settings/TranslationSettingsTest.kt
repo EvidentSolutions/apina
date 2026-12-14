@@ -1,5 +1,6 @@
 package fi.evident.apina.model.settings
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.model.type.ApiTypeName
 import org.junit.jupiter.api.Test
 import kotlin.test.assertFailsWith
@@ -36,7 +37,7 @@ class TranslationSettingsTest {
     fun `import twice`() {
         settings.addImport("mod1", listOf("Foo", "Bar"))
 
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<ApinaException> {
             settings.addImport("mod1", listOf("Bar"))
         }
     }

@@ -1,5 +1,6 @@
 package fi.evident.apina.spring
 
+import fi.evident.apina.ApinaException
 import fi.evident.apina.java.model.JavaAnnotatedElement
 import fi.evident.apina.java.model.JavaClass
 import fi.evident.apina.java.model.JavaModel
@@ -76,7 +77,7 @@ internal class TypeTranslator(
                 ?: ApiType.Primitive.ANY
 
         is JavaType.InnerClass ->
-            throw UnsupportedOperationException("translating inner class types is not supported: $type")
+            throw ApinaException("translating inner class types is not supported: $type. Consider making the class static.")
     }
 
     private fun translateBasicType(type: JavaType.Basic, env: TypeEnvironment): ApiType = when {
