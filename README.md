@@ -92,6 +92,7 @@ class MyService {
 
 ## Modules
 
+  - `apina-annotations` annotations for configuring Apina from your backend code
   - `apina-core` main apina code
   - `apina-cli` command line interface for running conversion
   - `apina-gradle` plugin for Gradle

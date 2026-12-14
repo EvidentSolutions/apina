@@ -1,18 +1,24 @@
 package fi.evident.apina.spring
 
 import fi.evident.apina.ApinaException
+import fi.evident.apina.java.model.EnumValue
 import fi.evident.apina.java.model.JavaAnnotatedElement
 import fi.evident.apina.java.model.JavaClass
 import fi.evident.apina.java.model.JavaModel
 import fi.evident.apina.java.model.type.JavaType
 import fi.evident.apina.java.model.type.TypeEnvironment
 import fi.evident.apina.model.ApiDefinition
+import fi.evident.apina.model.settings.BrandedPrimitiveType
 import fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED
 import fi.evident.apina.model.settings.NestedClassNameMode.QUALIFIED_DISCRIMINATED_UNIONS
 import fi.evident.apina.model.settings.NestedClassNameMode.UNQUALIFIED
 import fi.evident.apina.model.settings.TranslationSettings
 import fi.evident.apina.model.type.ApiType
 import fi.evident.apina.model.type.ApiTypeName
+import fi.evident.apina.spring.ApinaAnnotations.APINA_BLACK_BOX
+import fi.evident.apina.spring.ApinaAnnotations.APINA_BRANDED_PRIMITIVE
+import fi.evident.apina.spring.ApinaAnnotations.APINA_IMPORT_FROM
+import fi.evident.apina.spring.ApinaAnnotations.APINA_NAME
 import kotlin.metadata.KmClassifier
 import kotlin.metadata.KmType
 import kotlin.metadata.isNullable
@@ -121,14 +127,30 @@ internal class TypeTranslator(
         if (settings.isImportedOrBrandedType(typeName))
             return ApiType.BlackBox(typeName)
 
-        if (settings.isBlackBoxClass(type.name)) {
+        val javaClass = classes.findClass(type.name)
+
+        val importModule = javaClass?.findAnnotation(APINA_IMPORT_FROM)?.getRequiredAttribute<String>("value")
+        if (importModule != null) {
+            settings.addImport(importModule, listOf(typeName.name))
+            return ApiType.BlackBox(typeName)
+        }
+
+        if (settings.isBlackBoxClass(type.name) || javaClass?.hasAnnotation(APINA_BLACK_BOX) == true) {
             log.debug("Translating {} as black box", type.name)
 
             api.addBlackBox(typeName)
             return ApiType.BlackBox(typeName)
         }
 
-        val javaClass = classes.findClass(type.name) ?: return ApiType.Class(typeName)
+        val brandedPrimitive = javaClass?.findAnnotation(APINA_BRANDED_PRIMITIVE)
+        if (brandedPrimitive != null) {
+            val implementationType = ApiType.Primitive.valueOf(brandedPrimitive.getRequiredAttribute<EnumValue>("value").constant)
+            settings.brandedPrimitiveTypes += BrandedPrimitiveType(typeName, implementationType)
+            return ApiType.BlackBox(typeName)
+        }
+
+        if (javaClass == null)
+            return ApiType.Class(typeName)
 
         val inlineType = javaClass.kotlinMetadata?.inlineClassUnderlyingType
         return when {
@@ -181,7 +203,7 @@ internal class TypeTranslator(
         }
 
     fun classNameForType(type: JavaType.Basic): ApiTypeName {
-        val translatedName = settings.nameTranslator.translateClassName(
+        val translatedName = apinaNameOverride(type) ?: settings.nameTranslator.translateClassName(
             name = type.name,
             qualifyNestedClasses = settings.nestedClassNameMode == QUALIFIED
         )
@@ -190,7 +212,7 @@ internal class TypeTranslator(
     }
 
     fun classNameForDiscriminatedUnionMember(unionType: ApiTypeName, unionJavaType: JavaType.Basic, memberType: JavaType.Basic): ApiTypeName {
-        val translatedName = when (settings.nestedClassNameMode) {
+        val translatedName = apinaNameOverride(memberType) ?: when (settings.nestedClassNameMode) {
             UNQUALIFIED -> settings.nameTranslator.translateClassName(memberType.name, qualifyNestedClasses = false)
             QUALIFIED -> settings.nameTranslator.translateClassName(memberType.name, qualifyNestedClasses = true)
             QUALIFIED_DISCRIMINATED_UNIONS -> {
@@ -205,6 +227,9 @@ internal class TypeTranslator(
 
         return registerTranslatedName(memberType, translatedName)
     }
+
+    private fun apinaNameOverride(type: JavaType.Basic): String? =
+        classes.findClass(type.name)?.findAnnotation(APINA_NAME)?.getRequiredAttribute<String>("value")
 
     private fun JavaType.Basic.isNestedIn(parentType: JavaType.Basic) =
         name.startsWith(parentType.name + "$")

@@ -1,5 +1,7 @@
 package fi.evident.apina.spring
 
+import fi.evident.apina.annotation.ApinaIgnore
+import fi.evident.apina.annotation.ApinaUrlOnly
 import fi.evident.apina.java.model.JavaModel
 import fi.evident.apina.java.reader.TestClassMetadataLoader
 import fi.evident.apina.model.ApiDefinition
@@ -45,6 +47,59 @@ class SpringModelReaderTest {
 
         assertEquals(HTTPMethod.POST, endpointGroup.endpointByName(("foo")).method)
         assertEquals(HTTPMethod.GET, endpointGroup.endpointByName(("bar")).method)
+    }
+
+    @Test
+    @Suppress("unused")
+    fun `@ApinaIgnore on a controller excludes it entirely`() {
+        @ApinaIgnore
+        @RestController
+        class MyController {
+            @GetMapping("/foo")
+            fun foo(): String = error("dummy")
+        }
+
+        val model = readModel<MyController>()
+
+        assertEquals(0, model.endpointGroupCount, "endpointGroupCount")
+    }
+
+    @Test
+    @Suppress("unused")
+    fun `@ApinaIgnore on a method excludes just that endpoint`() {
+        @RestController
+        class MyController {
+            @GetMapping("/foo")
+            fun foo(): String = error("dummy")
+
+            @ApinaIgnore
+            @GetMapping("/bar")
+            fun bar(): String = error("dummy")
+        }
+
+        val group = readModel<MyController>().endpointGroups.single()
+
+        assertEquals(1, group.endpoints.size)
+        assertNotNull(group.endpoints.find { it.name == "foo" })
+    }
+
+    @Test
+    @Suppress("unused")
+    fun `@ApinaUrlOnly marks an endpoint to only generate a URL-building method`() {
+        @RestController
+        class MyController {
+            @ApinaUrlOnly
+            @GetMapping("/foo")
+            fun foo(): String = error("dummy")
+
+            @GetMapping("/bar")
+            fun bar(): String = error("dummy")
+        }
+
+        val group = readModel<MyController>().endpointGroups.single()
+
+        assertEquals(true, group.endpointByName("foo").generateUrlMethod)
+        assertEquals(false, group.endpointByName("bar").generateUrlMethod)
     }
 
     @Test
