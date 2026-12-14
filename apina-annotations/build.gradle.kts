@@ -1,21 +1,30 @@
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.KotlinMultiplatform
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+
 plugins {
-    `java-library`
+    alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.vanniktech.publish)
 }
 
-tasks.register<Jar>("sourcesJar") {
-    dependsOn("classes")
-    archiveClassifier.set("sources")
-    from(sourceSets.main.get().allSource)
-}
+kotlin {
+    jvm()
 
-tasks.register<Jar>("javadocJar") {
-    dependsOn(tasks.javadoc)
-    archiveClassifier.set("javadoc")
-    from(tasks.javadoc.get().destinationDir)
+    js(IR) {
+        browser()
+        nodejs()
+    }
+
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs {
+        browser()
+        nodejs()
+    }
 }
 
 mavenPublishing {
+    configure(KotlinMultiplatform(javadocJar = JavadocJar.Empty(), sourcesJar = true))
+
     publishToMavenCentral(automaticRelease = true)
     signAllPublications()
 

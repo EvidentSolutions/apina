@@ -1,9 +1,11 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_3
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.vanniktech.publish) apply false
 }
 
@@ -21,11 +23,16 @@ configure(allprojects) {
         targetCompatibility = "21"
     }
 
+    tasks.withType<KotlinCompilationTask<*>> {
+        compilerOptions {
+            languageVersion = KOTLIN_2_3
+            apiVersion = KOTLIN_2_3
+        }
+    }
+
     tasks.withType<KotlinCompile> {
         compilerOptions {
             jvmTarget = JVM_21
-            languageVersion = KOTLIN_2_3
-            apiVersion = KOTLIN_2_3
         }
     }
 
